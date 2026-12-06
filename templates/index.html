@@ -219,6 +219,9 @@
   .pgnum{text-align:center;color:var(--muted);font-size:.75rem}
 
   /* ---------- لوحة التحاليل ---------- */
+  .plain tr.up td{background:#F0FAF6}
+  .plain tr.down td{background:#FDF3F3}
+  .plain tr.sum td{background:#EEF3F2;font-weight:700}
   .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 12px;margin-bottom:20px}
   .card{position:relative;background:var(--sheet);border:1.5px solid var(--teal);border-radius:10px;padding:14px 10px 10px;text-align:center}
   .card b{display:block;font-size:1.5rem;color:var(--teal-deep);line-height:1.2}
@@ -459,6 +462,7 @@
     <button class="mtab active" data-pane="paneGrades">تحليل الدرجات</button>
     <button class="mtab" data-pane="paneThanks">شهادات الشكر</button>
     <button class="mtab" data-pane="paneAbsent">من لم تختبر</button>
+    <button class="mtab" data-pane="paneProgress">قياس التحسن</button>
   </nav>
 
   <!-- بيانات ثابتة تخدم التقرير والشهادتين؛ مطوية لأنها تُضبط مرة واحدة -->
@@ -740,6 +744,89 @@
       <h2><span class="op">Σ</span><span>النتيجة</span></h2>
       <div class="cards" id="ab_cards"></div>
       <div id="ab_body"></div>
+    </section>
+
+  </div>
+
+  <div id="paneProgress" class="hidden">
+
+    <section class="panel">
+      <h2><span class="op">Δ</span><span>الاختبار القبلي والبعدي</span></h2>
+      <p class="lead">يُرفع ملف واحد فيه ورقة لدرجات الاختبار القبلي وورقة لدرجات البعدي،
+        فتُطابَق الأسماء بين الورقتين ويُحسب مقدار التحسن لكل طالبة ونسبته وتغيّر تقديرها.
+        لا يلزم أن تتساوى الدرجة الكلية للاختبارين؛ المقارنة تجري بالنسب المئوية.</p>
+
+      <div class="drop" id="pg_fileDrop" style="margin-top:18px">
+        <input type="file" id="pg_file" accept=".xlsx,.xls">
+        <div>ملف الاختبارين
+          <span class="hint">ورقة للقبلي وورقة للبعدي في الملف نفسه</span>
+        </div>
+        <div class="file" id="pg_fileName"></div>
+      </div>
+
+      <div class="worksplit" id="pg_setup" style="grid-template-columns:1fr;margin-top:18px">
+        <div class="sidefields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px">
+          <div><label>ورقة الاختبار القبلي</label><select id="pg_sheetPre"></select></div>
+          <div><label>الدرجة الكلية للقبلي</label><input type="number" id="pg_totalPre" value="20" min="1" step="any"></div>
+          <div><label>ورقة الاختبار البعدي</label><select id="pg_sheetPost"></select></div>
+          <div><label>الدرجة الكلية للبعدي</label><input type="number" id="pg_totalPost" value="20" min="1" step="any"></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn-primary" id="pg_run">قياس التحسن</button>
+        <button class="btn-ghost hidden" id="pg_excel">تصدير Excel</button>
+        <button class="btn-ghost hidden" id="pg_print">طباعة التقرير</button>
+        <span class="note" id="pg_status"></span>
+      </div>
+      <div class="error" id="pg_error"></div>
+      <div class="detect hidden" id="pg_detect"></div>
+    </section>
+
+    <section class="panel hidden" id="pg_resultPanel">
+      <h2><span class="op">Σ</span><span>النتيجة</span></h2>
+      <div class="cards" id="pg_cards"></div>
+      <div class="cbox" style="margin-bottom:22px"><canvas id="pg_chart" height="120"></canvas></div>
+      <div id="pg_body"></div>
+    </section>
+
+    <section class="panel hidden" id="pg_certPanel">
+      <h2><span class="op">★</span><span>شهادات تحسن المستوى</span></h2>
+      <p class="lead">شهادة لكل طالبة تحسن مستواها، بصفحة مستقلة (A4 عرضي).</p>
+      <div class="worksplit" style="grid-template-columns:1fr;margin-top:4px">
+        <div class="sidefields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px">
+          <div><label>من تُمنح الشهادة</label>
+            <select id="pg_who">
+              <option value="gain">كل من تحسنت</option>
+              <option value="level">من ارتفع تقديرها فقط</option>
+            </select></div>
+          <div><label>أقل تحسن مقبول (نقطة مئوية)</label>
+            <input type="number" id="pg_min" value="1" min="0" step="any"></div>
+          <div><label>الفصل</label><select id="pg_scope"><option value="">جميع الفصول</option></select></div>
+          <div><label>شكل الشهادة</label>
+            <select id="pg_theme">
+              <option value="islamic">إسلامي (قالب جاهز)</option>
+              <option value="purple" selected>بنفسجي</option>
+              <option value="rose">وردي</option>
+              <option value="teal">أخضر مزرق</option>
+              <option value="national">اليوم الوطني</option>
+            </select></div>
+        </div>
+      </div>
+      <div style="margin-top:14px">
+        <label>عنوان الشهادة</label>
+        <input type="text" id="pg_title" value="شهادة تفوق وتحسن">
+        <label style="margin-top:12px;display:block">نص الشهادة</label>
+        <textarea id="pg_text" rows="5"></textarea>
+        <span class="hint">الرموز <b>{الاسم}</b> و<b>{الفصل}</b> و<b>{المدرسة}</b> و<b>{التحسن}</b>
+          و<b>{القبلي}</b> و<b>{البعدي}</b> و<b>{التقدير}</b> تُستبدل تلقائيًا.</span>
+      </div>
+      <div class="actions">
+        <button class="btn-primary" id="pg_certBuild">إنشاء الشهادات</button>
+        <button class="btn-gold hidden" id="pg_certPrint">طباعة الشهادات</button>
+        <span class="note" id="pg_certLead"></span>
+      </div>
+      <div class="certwrap hidden" id="pg_certs"></div>
     </section>
 
   </div>
@@ -1709,10 +1796,259 @@ $('ab_print').onclick = () => {
   printNode(node, false, $('ab_status'));
 };
 
+/* ---------------- قياس التحسن بين القبلي والبعدي ---------------- */
+let PG = null;
+const PG_DEFAULT_BODY =
+  'تمنح إدارة {المدرسة} هذه الشهادة للطالبة\n{الاسم}\n' +
+  'تقديرًا لاجتهادها وما حققته من تحسن في مستواها بين الاختبار القبلي والبعدي\n' +
+  'بارتفاع قدره {التحسن}، فارتقت من {القبلي} إلى {البعدي}.\n' +
+  'نفخر بكِ وبما بذلتِ، وواصلي.';
+$('pg_text').value = PG_DEFAULT_BODY;
+
+abDrop('pg_fileDrop', 'pg_file', 'pg_fileName');
+
+function pgError(msg){ const e = $('pg_error'); e.textContent = msg; e.style.display = msg ? 'block' : 'none'; }
+
+/* قراءة أسماء الأوراق فور اختيار الملف وترشيح القبلية والبعدية */
+const pgFileInput = $('pg_file'), pgFileOnChange = pgFileInput.onchange;
+pgFileInput.onchange = async () => {
+  pgFileOnChange();
+  pgError('');
+  ['pg_resultPanel','pg_certPanel'].forEach(id => $(id).classList.add('hidden'));
+  const f = pgFileInput.files[0];
+  if (!f) return;
+  $('pg_status').textContent = 'جارٍ قراءة أوراق الملف…';
+  try {
+    const fd = new FormData(); fd.append('file', f);
+    const res = await fetch('/sheets', {method:'POST', body: fd});
+    const json = await res.json();
+    if (!res.ok) return pgError(json.error || 'تعذّرت قراءة الملف.');
+    const opts = json.sheets.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    $('pg_sheetPre').innerHTML = opts;
+    $('pg_sheetPost').innerHTML = opts;
+    if (json.pre) $('pg_sheetPre').value = json.pre;
+    if (json.post) $('pg_sheetPost').value = json.post;
+  } catch (e) { pgError('تعذّر الاتصال بالخادم.'); }
+  finally { $('pg_status').textContent = ''; }
+};
+
+$('pg_run').onclick = async () => {
+  pgError('');
+  if (!pgFileInput.files[0]) return pgError('ارفعي ملف الاختبارين أولًا.');
+  if ($('pg_sheetPre').value && $('pg_sheetPre').value === $('pg_sheetPost').value)
+    return pgError('اختاري ورقتين مختلفتين للقبلي والبعدي.');
+  $('pg_status').textContent = 'جارٍ القياس…';
+  let json;
+  try {
+    const fd = new FormData();
+    fd.append('file', pgFileInput.files[0]);
+    fd.append('sheet_pre', $('pg_sheetPre').value);
+    fd.append('sheet_post', $('pg_sheetPost').value);
+    fd.append('total_pre', $('pg_totalPre').value);
+    fd.append('total_post', $('pg_totalPost').value);
+    ['t_excellent','t_vgood','t_good','t_pass'].forEach(k => { if ($(k)) fd.append(k, $(k).value); });
+    const res = await fetch('/progress', {method:'POST', body: fd});
+    json = await res.json();
+    if (!res.ok) { $('pg_status').textContent = ''; return pgError(json.error || 'حدث خطأ.'); }
+  } catch (e) { $('pg_status').textContent = ''; return pgError('تعذّر الاتصال بالخادم.'); }
+  finally { $('pg_status').textContent = ''; }
+
+  PG = json;
+  const notes = (json.detection || []).join('\n');
+  $('pg_detect').textContent = notes;
+  $('pg_detect').classList.toggle('hidden', !notes);
+  $('pg_scope').innerHTML = '<option value="">جميع الفصول</option>'
+    + json.classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  pgRender();
+  $('pg_resultPanel').scrollIntoView({behavior:'smooth'});
+};
+
+const pgSign = v => (v > 0 ? '+' : '') + fmt(v);
+const pgNum = n => arabicDigits(n);
+/* صيغة العدد مع التمييز: ٣ طالبات، ١٢ طالبة */
+function pgCount(n, one = 'طالبة', few = 'طالبات'){
+  return `${arabicDigits(n)} ${n >= 3 && n <= 10 ? few : one}`;
+}
+
+function pgRender(){
+  const o = PG.overall;
+  $('pg_cards').innerHTML = `
+    <div class="card"><b>${pgNum(o.count)}</b><span>طالبة مطابَقة</span></div>
+    <div class="card"><b>${pgNum(o.improved)}</b><span>تحسّن مستواها</span></div>
+    <div class="card"><b>${pgNum(o.same)}</b><span>ثبت مستواها</span></div>
+    <div class="card"><b>${pgNum(o.declined)}</b><span>تراجع مستواها</span></div>
+    <div class="card"><b>${pgNum(o.level_up)}</b><span>ارتفع تقديرها</span></div>
+    <div class="card"><b>${pgSign(o.avg_gain)}</b><span>متوسط التحسن (نقطة مئوية)</span></div>
+    <div class="card"><b>${fmt(o.avg_pre)}٪ ← ${fmt(o.avg_post)}٪</b><span>متوسط النسبة</span></div>`;
+
+  if (typeof Chart === 'undefined'){
+    const box = $('pg_chart').parentElement;
+    box.style.height = 'auto';
+    box.innerHTML = '<p class="note" style="text-align:center;padding:14px 0;margin:0">'
+      + 'تعذّر تحميل مكتبة الرسوم البيانية. الجداول أدناه كاملة.</p>';
+  } else {
+    makeChart('pg_chart', {
+      type: 'bar',
+      data: {labels: PG.levels, datasets: [
+        {label: 'قبل', data: PG.levels.map(l => o.levels_pre[l]), backgroundColor: '#C9B8E8'},
+        {label: 'بعد', data: PG.levels.map(l => o.levels_post[l]), backgroundColor: '#1E9E8A'},
+      ]},
+      options: {responsive:true, maintainAspectRatio:false,
+        plugins:{legend:{position:'bottom'}, title:{display:true, text:'توزيع التقديرات قبل الاختبار البعدي وبعده'}},
+        scales:{y:{beginAtZero:true, ticks:{precision:0}}}},
+    });
+  }
+
+  const sameTotal = PG.same_total;
+  const row = (s, i) => `<tr class="${s.gain > 0 ? 'up' : s.gain < 0 ? 'down' : ''}">
+    <td>${pgNum(i + 1)}</td><td>${esc(s.name)}</td><td>${esc(s.class)}</td>
+    <td>${fmt(s.pre_score)}</td><td>${fmt(s.pre_pct)}٪</td>
+    <td>${fmt(s.post_score)}</td><td>${fmt(s.post_pct)}٪</td>
+    ${sameTotal ? `<td>${pgSign(s.gain_score)}</td>` : ''}
+    <td><b>${pgSign(s.gain)}</b></td>
+    <td>${s.gain_rel === null ? '—' : pgSign(s.gain_rel) + '٪'}</td>
+    <td>${esc(s.level_pre)} ← ${esc(s.level_post)}</td>
+    <td class="why">${esc(s.status)}${s.level_up > 0 ? ' — ارتفع التقدير' : ''}</td></tr>`;
+
+  const head = `<thead><tr><th>م</th><th>اسم الطالبة</th><th>الفصل</th>
+    <th>درجة القبلي</th><th>نسبته</th><th>درجة البعدي</th><th>نسبته</th>
+    ${sameTotal ? '<th>فرق الدرجات</th>' : ''}
+    <th>مقدار التحسن</th><th>نسبة التحسن</th><th>التقدير</th><th>الحالة</th></tr></thead>`;
+
+  let html = `<div class="clsblock"><h3>كل الطالبات مرتبات حسب مقدار التحسن
+      <span class="cnt">${pgNum(PG.students.length)}</span></h3>
+    <p class="why">مقدار التحسن بالنقطة المئوية (الفرق بين نسبتي الاختبارين)، ونسبة التحسن منسوبة
+      إلى مستوى الطالبة في القبلي.</p>
+    <table class="plain">${head}<tbody>${PG.students.map(row).join('')}</tbody></table></div>`;
+
+  if (PG.classes.length > 1){
+    html += `<div class="clsblock"><h3>ملخص الفصول</h3>
+      <table class="plain"><thead><tr><th>الفصل</th><th>عدد الطالبات</th><th>تحسّن</th><th>ثبات</th>
+        <th>تراجع</th><th>ارتفع تقديرها</th><th>متوسط القبلي</th><th>متوسط البعدي</th>
+        <th>متوسط التحسن</th></tr></thead><tbody>
+      ${PG.classes.map(c => { const v = PG.class_stats[c]; return v ? `<tr><td>${esc(c)}</td>
+        <td>${pgNum(v.count)}</td><td>${pgNum(v.improved)}</td><td>${pgNum(v.same)}</td>
+        <td>${pgNum(v.declined)}</td><td>${pgNum(v.level_up)}</td>
+        <td>${fmt(v.avg_pre)}٪</td><td>${fmt(v.avg_post)}٪</td>
+        <td><b>${pgSign(v.avg_gain)}</b></td></tr>` : ''; }).join('')}
+      <tr class="sum"><td>الصف كامل</td><td>${pgNum(o.count)}</td><td>${pgNum(o.improved)}</td>
+        <td>${pgNum(o.same)}</td><td>${pgNum(o.declined)}</td><td>${pgNum(o.level_up)}</td>
+        <td>${fmt(o.avg_pre)}٪</td><td>${fmt(o.avg_post)}٪</td>
+        <td><b>${pgSign(o.avg_gain)}</b></td></tr>
+      </tbody></table></div>`;
+  }
+
+  const extras = [
+    ['review', 'تطابق تقريبي يحتاج مراجعة',
+     'طوبقت هذه الأسماء رغم اختلاف كتابتها بين الورقتين. تأكدي أنها الطالبة نفسها.',
+     r => `<tr><td>${esc(r.name)}</td><td>${esc(r.class)}</td><td>${esc(r.matched)}</td>
+           <td class="why">${esc(r.how)}</td></tr>`,
+     '<th>في القبلي</th><th>الفصل</th><th>في البعدي</th><th>سبب المراجعة</th>'],
+    ['missing_post', 'في القبلي ولم تؤدِ البعدي', 'لا درجة لها في الورقة البعدية، فلم تُحتسب.',
+     r => `<tr><td>${esc(r.name)}</td><td>${esc(r.class)}</td><td>${fmt(r.score)}</td></tr>`,
+     '<th>اسم الطالبة</th><th>الفصل</th><th>درجة القبلي</th>'],
+    ['missing_pre', 'في البعدي ولم تؤدِ القبلي', 'لا درجة لها في الورقة القبلية، فلم تُحتسب.',
+     r => `<tr><td>${esc(r.name)}</td><td>${esc(r.class)}</td><td>${fmt(r.score)}</td></tr>`,
+     '<th>اسم الطالبة</th><th>الفصل</th><th>درجة البعدي</th>'],
+  ];
+  extras.forEach(([key, title, why, rowFn, heads]) => {
+    const items = PG[key] || [];
+    if (!items.length) return;
+    html += `<div class="clsblock"><h3>${title}<span class="cnt">${pgNum(items.length)}</span></h3>
+      <p class="why">${why}</p>
+      <table class="plain"><thead><tr>${heads}</tr></thead>
+      <tbody>${items.map(rowFn).join('')}</tbody></table></div>`;
+  });
+
+  $('pg_body').innerHTML = html;
+  $('pg_resultPanel').classList.remove('hidden');
+  $('pg_certPanel').classList.remove('hidden');
+  ['pg_excel','pg_print'].forEach(id => $(id).classList.remove('hidden'));
+  pgCertLead();
+}
+
+/* من تستحق شهادة التحسن حسب الفلاتر المختارة */
+function pgWinners(){
+  if (!PG) return [];
+  const who = $('pg_who').value, min = parseFloat($('pg_min').value) || 0;
+  const scope = $('pg_scope').value;
+  return PG.students.filter(s =>
+    (!scope || s.class === scope) && s.gain >= min && s.gain > 0 &&
+    (who === 'gain' || s.level_up > 0));
+}
+function pgCertLead(){
+  const n = pgWinners().length;
+  $('pg_certLead').textContent = n
+    ? `${pgCount(n)} تستحق الشهادة بالشروط المختارة — صفحة مستقلة لكل شهادة (A4 عرضي).`
+    : 'لا توجد طالبة تنطبق عليها الشروط المختارة.';
+}
+function pgCertBody(s, m){
+  const nameHTML = `<span class="name">${esc(s.name)}</span>`
+    + (s.class ? `<span class="cls">(${esc(s.class)})</span>` : '');
+  const body = $('pg_text').value.split(/\n+/).map(l => l.trim()).filter(Boolean).map(line => {
+    const isName = line.includes('{الاسم}');
+    const html = esc(line)
+      .replace('{الاسم}', nameHTML)
+      .replace(/\{الفصل\}/g, esc(s.class || ''))
+      .replace(/\{المدرسة\}/g, esc(arabicDigits(m.school || 'المدرسة')))
+      .replace(/\{التحسن\}/g, arabicDigits(fmt(s.gain)) + ' نقطة مئوية')
+      .replace(/\{القبلي\}/g, arabicDigits(fmt(s.pre_pct)) + '٪')
+      .replace(/\{البعدي\}/g, arabicDigits(fmt(s.post_pct)) + '٪')
+      .replace(/\{التقدير\}/g, esc(s.level_post));
+    return `<p class="${isName ? 'nameline' : ''}">${html}</p>`;
+  }).join('');
+  return body + (m.teacher
+    ? `<p class="teacher">مع حبي وتقديري لكِ/ معلمتكِ ${esc(m.teacher)}${stampImg()}</p>` : '');
+}
+$('pg_certBuild').onclick = () => {
+  const list = pgWinners();
+  pgCertLead();
+  if (!list.length) return;
+  const m = meta(), theme = $('pg_theme').value;
+  const title = $('pg_title').value.trim() || 'شهادة تفوق وتحسن';
+  $('pg_certs').innerHTML = list.map(s => certFrame(theme, m, title, pgCertBody(s, m), 'study')).join('');
+  $('pg_certs').classList.remove('hidden');
+  $('pg_certPrint').classList.remove('hidden');
+};
+['pg_who','pg_min','pg_scope'].forEach(id => $(id).addEventListener('input', pgCertLead));
+['pg_theme','pg_title'].forEach(id => $(id).addEventListener('input', () => {
+  if (!$('pg_certs').classList.contains('hidden')) $('pg_certBuild').onclick();
+}));
+$('pg_text').addEventListener('input', () => {
+  if (!$('pg_certs').classList.contains('hidden')) $('pg_certBuild').onclick();
+});
+$('pg_certPrint').onclick = () => {
+  if ($('pg_certs').classList.contains('hidden')) return;
+  const node = document.createElement('div');
+  node.innerHTML = $('pg_certs').innerHTML;
+  printNode(node, true, $('pg_certLead'));
+};
+
+$('pg_excel').onclick = async () => {
+  if (!PG) return;
+  const res = await fetch('/progress_export', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify(PG)});
+  if (!res.ok) return pgError('فشل التصدير.');
+  downloadBlob(await res.blob(), 'تحليل_التحسن.xlsx');
+};
+
+$('pg_print').onclick = () => {
+  if (!PG) return;
+  const m = meta(), node = document.createElement('div');
+  node.style.cssText = 'padding:14mm;background:#fff';
+  node.innerHTML = `<h2 style="text-align:center;margin:0 0 4mm">تحليل التحسن بين الاختبار القبلي والبعدي</h2>
+    <p style="text-align:center;color:#555;margin:0 0 8mm">${esc(m.school || '')}
+      ${m.subject && m.subject !== '—' ? ' — ' + esc(m.subject) : ''}
+      ${m.date ? ' — ' + esc(m.date) : ''}</p>`
+    + $('pg_cards').outerHTML + $('pg_body').innerHTML;
+  printNode(node, false, $('pg_status'));
+};
+
 /* ---------------- التبويبات الرئيسية ---------------- */
 document.querySelectorAll('.mtab').forEach(btn => btn.onclick = () => {
   document.querySelectorAll('.mtab').forEach(b => b.classList.toggle('active', b === btn));
-  ['paneGrades','paneThanks','paneAbsent'].forEach(id => $(id).classList.toggle('hidden', id !== btn.dataset.pane));
+  ['paneGrades','paneThanks','paneAbsent','paneProgress']
+    .forEach(id => $(id).classList.toggle('hidden', id !== btn.dataset.pane));
   window.scrollTo({top:0, behavior:'smooth'});
 });
 

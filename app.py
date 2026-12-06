@@ -195,13 +195,14 @@ def read_sheets(file):
     return [(n, df) for n, df in sheets.items() if not df.dropna(how="all").empty]
 
 
-def build_dataset(sheets, need_score=True):
+def build_dataset(sheets, need_score=True, class_fallback=None):
     """
     دمج أوراق الملف في جدول واحد بالأعمدة: name, class, score.
 
     لكل ورقة يُحدَّد صف العناوين تلقائيًا ثم تُقرأ البيانات أسفله. مصدر الفصل:
-    عمود الفصل داخل الورقة إن وُجد، وإلا اسم الورقة نفسها. عند need_score=False
-    لا تُشترط الدرجة (يُستخدم لشهادات لا تعتمد على درجات).
+    عمود الفصل داخل الورقة إن وُجد، وإلا class_fallback إن مُرِّر وإلا اسم الورقة.
+    يُمرَّر class_fallback="" حين تكون أسماء الأوراق أسماء اختبارات لا فصول.
+    عند need_score=False لا تُشترط الدرجة (يُستخدم لشهادات لا تعتمد على درجات).
 
     ترجع (DataFrame، قائمة أخطاء، قائمة ملاحظات تشخيصية).
     """
@@ -234,16 +235,17 @@ def build_dataset(sheets, need_score=True):
         class_col = mapping.get("class")
         score_col = mapping.get("score")
 
+        fallback = str(sheet_name).strip() if class_fallback is None else class_fallback
         data = {"name": body[name_col].astype(str).str.strip()}
         if class_col is not None:
             class_values = body[class_col].astype(str).str.strip()
             class_values = class_values.replace({"nan": "", "None": ""})
             # الخلايا المدموجة تترك فراغات أسفل قيمة الفصل، فتُملأ بالقيمة السابقة
-            class_values = class_values.replace("", pd.NA).ffill().fillna(str(sheet_name).strip())
+            class_values = class_values.replace("", pd.NA).ffill().fillna(fallback)
             class_source = "عمود داخل الورقة"
         else:
-            class_values = pd.Series([str(sheet_name).strip()] * len(body), index=body.index)
-            class_source = "اسم الورقة"
+            class_values = pd.Series([fallback] * len(body), index=body.index)
+            class_source = "اسم الورقة" if class_fallback is None else "غير محدد"
         data["class"] = class_values.astype(str).str.translate(ARABIC_DIGITS)
         data["score"] = body[score_col].map(to_number) if score_col is not None else pd.NA
 
@@ -863,6 +865,268 @@ def absent_export():
     wb.save(buf)
     buf.seek(0)
     return send_file(buf, as_attachment=True, download_name="من_لم_تختبر.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+# ---------------------------------------------------------------------------
+# تحليل التحسن بين اختبار قبلي واختبار بعدي
+# ---------------------------------------------------------------------------
+PRE_HINTS = ("قبلي", "القبلي", "قبل", "التشخيصي", "تشخيصي", "pre", "before")
+POST_HINTS = ("بعدي", "البعدي", "بعد", "الختامي", "ختامي", "post", "after")
+
+
+def guess_test_sheets(names):
+    """ترجيح أي ورقة هي الاختبار القبلي وأيها البعدي من أسماء الأوراق."""
+    def hit(name, hints):
+        text = normalize(name)
+        return any(h in text for h in (normalize(x) for x in hints))
+
+    pre = next((n for n in names if hit(n, PRE_HINTS)), None)
+    post = next((n for n in names if hit(n, POST_HINTS) and n != pre), None)
+    # بلا دلالة في الأسماء: الترتيب هو المرجّح حين تكون ورقتان فقط
+    if pre is None and post is None and len(names) == 2:
+        pre, post = names[0], names[1]
+    elif pre is not None and post is None:
+        post = next((n for n in names if n != pre), None)
+    elif post is not None and pre is None:
+        pre = next((n for n in names if n != post), None)
+    return pre, post
+
+
+def one_sheet_frame(sheets, wanted, label):
+    """قراءة ورقة واحدة بعينها وإرجاع (DataFrame، ملاحظة التشخيص)."""
+    chosen = [(n, df) for n, df in sheets if n == wanted]
+    if not chosen:
+        return None, f"لم يُعثر على الورقة «{wanted}» ({label})."
+    data, errors, notes = build_dataset(chosen, need_score=True, class_fallback="")
+    if data.empty:
+        return None, (errors[0] if errors else
+                      f"الورقة «{wanted}» ({label}) لا تحتوي جدول أسماء ودرجات.")
+    data = data[~(data["score"].isna() | data["name"].isin(["", "nan", "None"]))]
+    data = data.reset_index(drop=True)
+    if data.empty:
+        return None, f"الورقة «{wanted}» ({label}): لا توجد صفوف بدرجات رقمية."
+    return data, (notes[0] if notes else "")
+
+
+@app.route("/sheets", methods=["POST"])
+def sheets_route():
+    """أسماء أوراق الملف المرفوع، مع ترجيح أي ورقة قبلية وأيها بعدية."""
+    file = request.files.get("file")
+    if not file or not file.filename:
+        return jsonify(error="لم يتم رفع ملف."), 400
+    try:
+        sheets = read_sheets(file)
+    except Exception:
+        return jsonify(error="تعذّرت قراءة الملف. الصيغ المدعومة: Excel (.xlsx) أو CSV."), 400
+    names = [n for n, _ in sheets]
+    if len(names) < 2:
+        return jsonify(error="الملف يحتوي ورقة واحدة فقط. يلزم ورقة للاختبار القبلي "
+                             "وأخرى للبعدي في الملف نفسه."), 400
+    pre, post = guess_test_sheets(names)
+    return jsonify(sheets=names, pre=pre, post=post)
+
+
+@app.route("/progress", methods=["POST"])
+def progress():
+    """مقارنة درجات اختبار قبلي بدرجات اختبار بعدي وقياس مقدار التحسن."""
+    file = request.files.get("file")
+    if not file or not file.filename:
+        return jsonify(error="لم يتم رفع الملف."), 400
+
+    total_pre = to_number(request.form.get("total_pre", ""))
+    total_post = to_number(request.form.get("total_post", ""))
+    if not total_pre or total_pre <= 0 or not total_post or total_post <= 0:
+        return jsonify(error="الدرجة الكلية لكل اختبار يجب أن تكون رقمًا أكبر من صفر."), 400
+
+    thresholds = [to_number(request.form.get(k, d)) for k, d in DEFAULT_THRESHOLDS]
+    if any(t is None for t in thresholds) or thresholds != sorted(thresholds, reverse=True):
+        return jsonify(error="حدود التقديرات غير صحيحة؛ يجب أن تكون تنازلية."), 400
+
+    try:
+        sheets = read_sheets(file)
+    except Exception:
+        return jsonify(error="تعذّرت قراءة الملف. الصيغ المدعومة: Excel (.xlsx) أو CSV."), 400
+    names = [n for n, _ in sheets]
+    if len(names) < 2:
+        return jsonify(error="الملف يحتوي ورقة واحدة فقط. يلزم ورقة للقبلي وأخرى للبعدي."), 400
+
+    guess_pre, guess_post = guess_test_sheets(names)
+    sheet_pre = request.form.get("sheet_pre") or guess_pre
+    sheet_post = request.form.get("sheet_post") or guess_post
+    if not sheet_pre or not sheet_post:
+        return jsonify(error="حددي ورقة الاختبار القبلي وورقة الاختبار البعدي.",
+                       sheets=names), 400
+    if sheet_pre == sheet_post:
+        return jsonify(error="ورقة الاختبار القبلي وورقة البعدي يجب أن تكونا مختلفتين.",
+                       sheets=names), 400
+
+    pre, note_pre = one_sheet_frame(sheets, sheet_pre, "القبلي")
+    if pre is None:
+        return jsonify(error=note_pre, sheets=names), 400
+    post, note_post = one_sheet_frame(sheets, sheet_post, "البعدي")
+    if post is None:
+        return jsonify(error=note_post, sheets=names), 400
+
+    for frame, total, label in ((pre, total_pre, "القبلي"), (post, total_post, "البعدي")):
+        over = frame[frame["score"] > total]
+        if not over.empty:
+            return jsonify(error=f"في الاختبار {label}: {len(over)} طالبة درجتها أعلى من الدرجة "
+                                 f"الكلية ({total:g})، مثال: {over.iloc[0]['name']} "
+                                 f"= {over.iloc[0]['score']:g}."), 400
+
+    results, used = match_students(pre, post)
+
+    same_total = abs(total_pre - total_post) < 1e-9
+    students, review, missing_post = [], [], []
+    for item in results:
+        student, idx = item["student"], item["match"]
+        if idx is None:
+            missing_post.append({"name": student["name"], "class": student["class"],
+                                 "score": round(float(student["score"]), 2)})
+            continue
+        pre_score = float(student["score"])
+        post_score = float(post.at[idx, "score"])
+        pre_pct = round(pre_score / total_pre * 100, 2)
+        post_pct = round(post_score / total_post * 100, 2)
+        gain = round(post_pct - pre_pct, 2)
+        level_pre = level_of(pre_pct, thresholds)
+        level_post = level_of(post_pct, thresholds)
+        # الفارق بين رتبتي التقدير: موجب يعني ارتفاع التقدير
+        level_up = LEVEL_NAMES.index(level_pre) - LEVEL_NAMES.index(level_post)
+        students.append({
+            "name": student["name"],
+            "class": student["class"] or post.at[idx, "class"],
+            "pre_score": round(pre_score, 2),
+            "post_score": round(post_score, 2),
+            "pre_pct": pre_pct,
+            "post_pct": post_pct,
+            # فرق الدرجات الخام لا معنى له حين تختلف الدرجة الكلية بين الاختبارين
+            "gain_score": round(post_score - pre_score, 2) if same_total else None,
+            "gain": gain,
+            # نسبة التحسن منسوبة إلى مستواها السابق، وتسقط حين يكون القبلي صفرًا
+            "gain_rel": round(gain / pre_pct * 100, 1) if pre_pct > 0 else None,
+            "level_pre": level_pre,
+            "level_post": level_post,
+            "level_up": level_up,
+            "status": "تحسنت" if gain > 0 else ("تراجعت" if gain < 0 else "ثبتت"),
+        })
+        if item["how"] in ("tokens", "fuzzy"):
+            review.append({"name": student["name"], "class": student["class"],
+                           "matched": post.at[idx, "name"],
+                           "how": "ترتيب الكلمات مختلف" if item["how"] == "tokens"
+                                  else "تشابه تقريبي في الكتابة"})
+
+    missing_pre = [{"name": post.at[i, "name"], "class": post.at[i, "class"],
+                    "score": round(float(post.at[i, "score"]), 2)}
+                   for i in post.index if i not in used]
+
+    if not students:
+        return jsonify(error="لم تتطابق أي طالبة بين الورقتين. تأكدي من اختيار الورقتين "
+                             "الصحيحتين ومن تقارب كتابة الأسماء."), 400
+
+    students.sort(key=lambda s: (-s["gain"], s["name"]))
+
+    def summarize(rows):
+        n = len(rows)
+        if not n:
+            return None
+        gains = [r["gain"] for r in rows]
+        return {
+            "count": n,
+            "improved": sum(1 for g in gains if g > 0),
+            "same": sum(1 for g in gains if g == 0),
+            "declined": sum(1 for g in gains if g < 0),
+            "level_up": sum(1 for r in rows if r["level_up"] > 0),
+            "avg_pre": round(sum(r["pre_pct"] for r in rows) / n, 2),
+            "avg_post": round(sum(r["post_pct"] for r in rows) / n, 2),
+            "avg_gain": round(sum(gains) / n, 2),
+            "best": round(max(gains), 2),
+            "worst": round(min(gains), 2),
+            "levels_pre": {name: sum(1 for r in rows if r["level_pre"] == name)
+                           for name in LEVEL_NAMES},
+            "levels_post": {name: sum(1 for r in rows if r["level_post"] == name)
+                            for name in LEVEL_NAMES},
+        }
+
+    classes = sorted({s["class"] for s in students if s["class"]})
+    class_stats = {c: summarize([s for s in students if s["class"] == c]) for c in classes}
+
+    return jsonify({
+        "sheet_pre": sheet_pre,
+        "sheet_post": sheet_post,
+        "sheets": names,
+        "total_pre": total_pre,
+        "total_post": total_post,
+        "same_total": same_total,
+        "thresholds": thresholds,
+        "levels": LEVEL_NAMES,
+        "classes": classes,
+        "students": students,
+        "overall": summarize(students),
+        "class_stats": class_stats,
+        "top": students[:10],
+        "review": review,
+        "missing_post": missing_post,
+        "missing_pre": missing_pre,
+        "detection": [n for n in (note_pre, note_post) if n],
+    })
+
+
+@app.route("/progress_export", methods=["POST"])
+def progress_export():
+    """تصدير تحليل التحسن إلى ملف Excel: كل الطالبات، ملخص الفصول، غير المطابقات."""
+    payload = request.get_json(silent=True) or {}
+    students = payload.get("students") or []
+    if not students:
+        return jsonify(error="لا توجد بيانات للتصدير."), 400
+    same_total = payload.get("same_total")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "التحسن"
+    headers = ["م", "اسم الطالبة", "الفصل", "درجة القبلي", "نسبة القبلي ٪",
+               "درجة البعدي", "نسبة البعدي ٪"]
+    if same_total:
+        headers.append("فرق الدرجات")
+    headers += ["مقدار التحسن (نقطة مئوية)", "نسبة التحسن ٪",
+                "تقدير القبلي", "تقدير البعدي", "الحالة"]
+    rows = []
+    for i, s in enumerate(students, 1):
+        row = [i, s["name"], s["class"], s["pre_score"], s["pre_pct"],
+               s["post_score"], s["post_pct"]]
+        if same_total:
+            row.append(s.get("gain_score"))
+        row += [s["gain"], s.get("gain_rel"), s["level_pre"], s["level_post"], s["status"]]
+        rows.append(row)
+    style_sheet(ws, headers, rows)
+
+    stats = payload.get("class_stats") or {}
+    if stats:
+        ws2 = wb.create_sheet("ملخص الفصول")
+        srows = [[c, v["count"], v["improved"], v["same"], v["declined"], v["level_up"],
+                  v["avg_pre"], v["avg_post"], v["avg_gain"]]
+                 for c, v in stats.items() if v]
+        overall = payload.get("overall")
+        if overall:
+            srows.append(["الصف كامل", overall["count"], overall["improved"], overall["same"],
+                          overall["declined"], overall["level_up"], overall["avg_pre"],
+                          overall["avg_post"], overall["avg_gain"]])
+        style_sheet(ws2, ["الفصل", "عدد الطالبات", "تحسّن", "ثبات", "تراجع", "ارتفع تقديرها",
+                          "متوسط القبلي ٪", "متوسط البعدي ٪", "متوسط التحسن"], srows)
+
+    for key, title, label in (("missing_post", "لم تؤدِ البعدي", "درجة القبلي"),
+                              ("missing_pre", "لم تؤدِ القبلي", "درجة البعدي")):
+        items = payload.get(key) or []
+        if items:
+            ws3 = wb.create_sheet(title)
+            style_sheet(ws3, ["اسم الطالبة", "الفصل", label],
+                        [[r["name"], r["class"], r["score"]] for r in items])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name="تحليل_التحسن.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
