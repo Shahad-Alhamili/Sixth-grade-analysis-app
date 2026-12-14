@@ -580,6 +580,12 @@ def logo():
     return send_file(io.BytesIO(data), mimetype="image/png", download_name="logo.png")
 
 
+@app.route("/health")
+def health():
+    """طلب خفيف تستدعيه الصفحة عند فتحها لإيقاظ الخدمة قبل أول رفع ملف."""
+    return jsonify(ok=True)
+
+
 @app.route("/analyze", methods=["POST"])
 def analyze():
     file = request.files.get("file")

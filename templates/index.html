@@ -843,6 +843,30 @@ const ROWS_PER_PAGE = 18;
 let DATA = null, scope = null;   // scope: اسم الفصل أو '__grade'
 const charts = {};
 const $ = id => document.getElementById(id);
+
+/* الاستضافة المجانية على Render تُوقف الخدمة بعد خمول، وأول طلب بعدها يفشل أو
+   يتأخر نحو دقيقة ريثما تستيقظ. تُعاد المحاولة تلقائيًا بدل إظهار خطأ اتصال. */
+const WAKE_MSG = 'الخادم كان متوقفًا، جارٍ تشغيله… قد يستغرق نحو دقيقة في أول طلب.';
+const OFFLINE_MSG = 'تعذّر الوصول إلى الخادم بعد عدة محاولات. افتحي صفحة الموقع من جديد '
+  + 'وانتظري حتى تُحمَّل كاملة ثم أعيدي المحاولة، وإن تكرر الأمر فتحقّقي من آخر '
+  + 'عملية نشر في Render.';
+const RETRY_WAITS = [3000, 10000, 20000, 25000];
+async function apiFetch(url, options = {}, notify = null){
+  let lastErr;
+  for (let i = 0; i <= RETRY_WAITS.length; i++){
+    try {
+      return await fetch(url, options);
+    } catch (e) {
+      lastErr = e;
+      if (i === RETRY_WAITS.length) break;
+      if (notify) notify(WAKE_MSG);
+      await new Promise(r => setTimeout(r, RETRY_WAITS[i]));
+    }
+  }
+  throw lastErr;
+}
+/* طلب خفيف عند فتح الصفحة يوقظ الخادم قبل أن ترفع المعلمة أي ملف */
+fetch('/health').catch(() => {});
 const fmt = n => Number(n).toLocaleString('ar-SA', {maximumFractionDigits:2});
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -878,10 +902,11 @@ $('run').onclick = async () => {
   try {
     let json;
     try {
-      const res = await fetch('/analyze', {method:'POST', body: fd});
+      const res = await apiFetch('/analyze', {method:'POST', body: fd}, showError);
       json = await res.json();
       if (!res.ok) return showError(json.error || 'حدث خطأ.');
-    } catch (e) { return showError('تعذّر الاتصال بالخادم.'); }
+      showError('');
+    } catch (e) { return showError(OFFLINE_MSG); }
     DATA = json;
     renderAll();
   } catch (e) {
@@ -1617,7 +1642,8 @@ async function tkExpand(){
     const fd = new FormData();
     fd.append('roster', tkRoster.files[0]);
     fd.append('names', JSON.stringify(TK_LIST.map(e => ({name: e.name, class: e.class || ''}))));
-    const res = await fetch('/expand_names', {method:'POST', body: fd});
+    const res = await apiFetch('/expand_names', {method:'POST', body: fd},
+                               m => $('tk_status').textContent = m);
     const json = await res.json();
     if (!res.ok) { tkError(json.error || 'تعذّر استكمال الأسماء.'); return; }
 
@@ -1642,7 +1668,7 @@ async function tkExpand(){
 
     $('tk_expand').textContent = lines.join('\n');
     $('tk_expand').classList.toggle('hidden', !lines.length);
-  } catch (e) { tkError('تعذّر الاتصال بالخادم.'); }
+  } catch (e) { tkError(OFFLINE_MSG); }
   finally { $('tk_status').textContent = ''; }
 }
 
@@ -1656,12 +1682,13 @@ $('tk_build').onclick = async () => {
     $('tk_status').textContent = 'جارٍ قراءة الملف…';
     try {
       const fd = new FormData(); fd.append('file', tkFile.files[0]);
-      const res = await fetch('/names', {method:'POST', body: fd});
+      const res = await apiFetch('/names', {method:'POST', body: fd},
+                                 m => $('tk_status').textContent = m);
       const json = await res.json();
       if (!res.ok) { $('tk_status').textContent = ''; return tkError(json.error || 'تعذّرت قراءة الملف.'); }
       TK_LIST = json.students;
       $('tk_names').value = TK_LIST.map(tkLine).join('\n');
-    } catch (e) { $('tk_status').textContent = ''; return tkError('تعذّر الاتصال بالخادم.'); }
+    } catch (e) { $('tk_status').textContent = ''; return tkError(OFFLINE_MSG); }
   }
   await tkExpand();
   if (!TK_LIST.length) return tkError('لا توجد أسماء.');
@@ -1761,10 +1788,11 @@ $('ab_run').onclick = async () => {
     const fd = new FormData();
     fd.append('roster', $('ab_roster').files[0]);
     fd.append('grades', $('ab_grades').files[0]);
-    const res = await fetch('/absent', {method:'POST', body: fd});
+    const res = await apiFetch('/absent', {method:'POST', body: fd},
+                               m => $('ab_status').textContent = m);
     json = await res.json();
     if (!res.ok) { $('ab_status').textContent = ''; return abError(json.error || 'حدث خطأ.'); }
-  } catch (e) { $('ab_status').textContent = ''; return abError('تعذّر الاتصال بالخادم.'); }
+  } catch (e) { $('ab_status').textContent = ''; return abError(OFFLINE_MSG); }
   finally { $('ab_status').textContent = ''; }
 
   AB = json;
@@ -1778,7 +1806,7 @@ $('ab_run').onclick = async () => {
 
 $('ab_excel').onclick = async () => {
   if (!AB) return;
-  const res = await fetch('/absent_export', {method:'POST', headers:{'Content-Type':'application/json'},
+  const res = await apiFetch('/absent_export', {method:'POST', headers:{'Content-Type':'application/json'},
                                              body: JSON.stringify(AB)});
   if (!res.ok) return abError('فشل التصدير.');
   downloadBlob(await res.blob(), 'من_لم_تختبر.xlsx');
@@ -1820,7 +1848,8 @@ pgFileInput.onchange = async () => {
   $('pg_status').textContent = 'جارٍ قراءة أوراق الملف…';
   try {
     const fd = new FormData(); fd.append('file', f);
-    const res = await fetch('/sheets', {method:'POST', body: fd});
+    const res = await apiFetch('/sheets', {method:'POST', body: fd},
+                               m => $('pg_status').textContent = m);
     const json = await res.json();
     if (!res.ok) return pgError(json.error || 'تعذّرت قراءة الملف.');
     const opts = json.sheets.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
@@ -1828,7 +1857,7 @@ pgFileInput.onchange = async () => {
     $('pg_sheetPost').innerHTML = opts;
     if (json.pre) $('pg_sheetPre').value = json.pre;
     if (json.post) $('pg_sheetPost').value = json.post;
-  } catch (e) { pgError('تعذّر الاتصال بالخادم.'); }
+  } catch (e) { pgError(OFFLINE_MSG); }
   finally { $('pg_status').textContent = ''; }
 };
 
@@ -1847,10 +1876,11 @@ $('pg_run').onclick = async () => {
     fd.append('total_pre', $('pg_totalPre').value);
     fd.append('total_post', $('pg_totalPost').value);
     ['t_excellent','t_vgood','t_good','t_pass'].forEach(k => { if ($(k)) fd.append(k, $(k).value); });
-    const res = await fetch('/progress', {method:'POST', body: fd});
+    const res = await apiFetch('/progress', {method:'POST', body: fd},
+                               m => $('pg_status').textContent = m);
     json = await res.json();
     if (!res.ok) { $('pg_status').textContent = ''; return pgError(json.error || 'حدث خطأ.'); }
-  } catch (e) { $('pg_status').textContent = ''; return pgError('تعذّر الاتصال بالخادم.'); }
+  } catch (e) { $('pg_status').textContent = ''; return pgError(OFFLINE_MSG); }
   finally { $('pg_status').textContent = ''; }
 
   PG = json;
@@ -2026,7 +2056,7 @@ $('pg_certPrint').onclick = () => {
 
 $('pg_excel').onclick = async () => {
   if (!PG) return;
-  const res = await fetch('/progress_export', {method:'POST',
+  const res = await apiFetch('/progress_export', {method:'POST',
     headers:{'Content-Type':'application/json'}, body: JSON.stringify(PG)});
   if (!res.ok) return pgError('فشل التصدير.');
   downloadBlob(await res.blob(), 'تحليل_التحسن.xlsx');
@@ -2113,7 +2143,8 @@ $('certPrint').onclick = () => {
   printNode(node, true, $('certStatus'));
 };
 $('excel').onclick = async () => {
-  const res = await fetch('/export', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(DATA)});
+  const res = await apiFetch('/export', {method:'POST', headers:{'Content-Type':'application/json'},
+                                        body: JSON.stringify(DATA)});
   if (!res.ok) return showError('فشل التصدير.');
   downloadBlob(await res.blob(), 'نتائج_التحليل.xlsx');
 };
