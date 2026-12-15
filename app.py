@@ -580,6 +580,330 @@ def logo():
     return send_file(io.BytesIO(data), mimetype="image/png", download_name="logo.png")
 
 
+# ---------------------------------------------------------------------------
+# التحليل التفصيلي لملف Microsoft Forms: سؤال سؤال لكل طالبة
+# ---------------------------------------------------------------------------
+# تصدير Forms يضع لكل سؤال ثلاثة أعمدة متتالية: إجابة الطالبة، ثم "النقاط - س"،
+# ثم "الملاحظات - س". تُكتشف الأسئلة من أعمدة النقاط، وتُستبعد منها حقول
+# البيانات (اسم الطالبة والمدرسة والفصل) لأنها تأخذ الشكل نفسه بلا درجة.
+POINTS_PREFIX = "النقاط - "
+NOTES_PREFIX = "الملاحظات - "
+META_FIELDS = {
+    "name": ("اسم الطالب", "اسم الطالبة", "الاسم", "اسم الطالب/ة"),
+    "class": ("الفصل", "الشعبة", "الفصل (الشعبة)", "الصف"),
+    "school": ("اسم المدرسة", "المدرسة"),
+}
+QUESTION_NO = re.compile(r"السؤال\s*\(\s*([0-9٠-٩]+)\s*\)")
+EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️‍]+")
+
+# ترجيح اسم المادة من كلمات أسئلتها
+SUBJECT_HINTS = {
+    "الرياضيات": ("عدد", "أعداد", "جمع", "طرح", "ضرب", "قسمة", "مساحة", "محيط", "كسر",
+                  "منزلة", "تقريب", "العبارة", "النمط", "المتوسط", "حجم", "منشور",
+                  "التمثيل بالنقاط", "قيمة", "سم", "لتر"),
+    "العلوم": ("مادة", "موصلة", "عازلة", "كهرباء", "نبات", "زلزال", "بكتيريا", "طاقة",
+               "حرارة", "الإخصاب", "المحيط", "خلية", "ضوء", "مصباح", "تربة", "صخور",
+               "جبلية", "الترشيح", "مياه الصرف"),
+    "القراءة": ("النص", "النصِّ", "اقرأ", "اقْرَأ", "معنى", "كلمة", "كلمةِ", "جملة",
+                "الجمل", "الحقل الدلالي", "الأسلوب", "الفقرة", "المبتدأ", "الفاعل",
+                "التاء", "حقيقة", "تسلسل", "عبارة"),
+}
+
+
+# مؤشرات مختصرة تُرجَّح من كلمات السؤال. الهدف عبارة قصيرة تصلح أن تُقرأ في
+# بطاقة الطالبة وخطة العلاج، والمعلمة تعدّلها متى شاءت. المؤشرات مقيّدة بمادتها
+# لأن كلمات كثيرة مشتركة بين المواد («المحيط» هندسةً وجغرافيةً)، والمطابقة
+# بحدود الكلمة لا بالاحتواء حتى لا تُطابق «كم» داخل «تكمل».
+INDICATOR_HINTS = [
+    ("الرياضيات", ("منزلة", "تقريب", "الآلاف", "الملايين"), "القيمة المنزلية والتقريب"),
+    ("الرياضيات", ("العبارة", "تعويض", "مجهول"), "تعويض قيمة في عبارة جبرية"),
+    ("الرياضيات", ("يوزعها", "القاسم", "عوامل مشتركة"), "القاسم المشترك الأكبر"),
+    ("الرياضيات", ("المضاعف", "المضاعفات"), "المضاعف المشترك الأصغر"),
+    ("الرياضيات", ("ضعف", "النمط", "قاعدة", "متتابعة", "يتضاعف"), "الأنماط العددية والتتابع"),
+    ("الرياضيات", ("منشور", "حجم", "سعة", "مكعب"), "حجم المنشور والسعة"),
+    ("الرياضيات", ("التمثيل بالنقاط", "التمثيل بالأعمدة", "الرسم البياني"),
+     "قراءة التمثيلات البيانية"),
+    ("الرياضيات", ("المتوسط", "الوسيط", "المنوال", "المدى"), "المتوسط ومقاييس النزعة المركزية"),
+    ("الرياضيات", ("مساحة", "محيط"), "المساحة والمحيط"),
+    ("الرياضيات", ("كسر", "الكسور", "نسبة مئوية", "عشري"), "الكسور والنسب المئوية"),
+    ("الرياضيات", ("دقيقة", "ساعة", "لتر", "جرام", "سم", "متر"), "تحويل الوحدات والمقارنة"),
+    ("العلوم", ("موصلة", "عازلة", "كهرباء", "دارة"), "الموصلات والعوازل"),
+    ("العلوم", ("الجبلية", "الصفائح", "البراكين", "قاع المحيط"), "حركة الصفائح وتكوّن التضاريس"),
+    ("العلوم", ("بكتيريا", "الصرف", "تعقيم", "ترشيح", "تنقية"), "معالجة المياه وتنقيتها"),
+    ("العلوم", ("الإخصاب", "الحزازي", "تكاثر", "بذور", "النبات"), "تكاثر النباتات"),
+    ("العلوم", ("الزلزال", "الرصد", "المركز السطحي"), "الزلازل ومحطات الرصد"),
+    ("العلوم", ("مصباحان", "مصباح", "ضوئية", "كفاءة", "حرارة"), "تحولات الطاقة وكفاءتها"),
+    ("العلوم", ("التبخر", "التكاثف", "دورة الماء"), "دورة الماء في الطبيعة"),
+    ("القراءة", ("الدلالي",), "الحقل الدلالي"),
+    ("القراءة", ("تكمل", "المثنى", "الأسلوب", "الإعراب", "الفراغ"),
+     "التراكيب والأساليب النحوية"),
+    ("القراءة", ("المعنى", "مرادف", "معنى"), "فهم معاني المفردات"),
+    ("القراءة", ("حقيقة", "رأي"), "التمييز بين الحقيقة والرأي"),
+    ("القراءة", ("تسلسل", "مراحل", "ترتيب"), "ترتيب الأحداث وتسلسلها"),
+    ("القراءة", ("الفرق", "المقارنة"), "المقارنة واستخلاص الفروق"),
+    ("القراءة", ("الفكرة", "العنوان"), "تحديد الفكرة الرئيسة"),
+]
+
+
+def guess_indicator(text, subject=None, limit=38):
+    """
+    عبارة قصيرة تصف المهارة التي يقيسها السؤال. تُجرَّب مؤشرات المادة المرجّحة
+    أولًا، فإن لم يُطابق شيء فمطلع نص السؤال.
+    """
+    flat = question_text(text)
+    for scope, hints, label in INDICATOR_HINTS:
+        if subject and scope != subject:
+            continue
+        if any(re.search(r"\b" + re.escape(h) + r"\b", flat) for h in hints):
+            return label
+    t = re.split(r"[.؟?]", flat)[0].strip()
+    return t if len(t) <= limit else t[:limit].rstrip() + "…"
+
+
+def clean_person(text):
+    """تنظيف اسم مكتوب يدويًا في نموذج: رموز تعبيرية ومسافات زائدة وتشكيل."""
+    t = EMOJI.sub("", str(text or ""))
+    t = re.sub(r"[ً-ْـ]", "", t)
+    t = re.sub(r"[^\w\s؀-ۿ/أ-ي-]", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def question_text(text):
+    """نص السؤال وحده: ما بعد علامة «السؤال(ن)»، بلا تشكيل ولا مقدمة قرائية."""
+    t = re.sub(r"[\u064B-\u0652\u0640]", "", str(text or ""))
+    t = re.sub(r"\s+", " ", t).strip()
+    m = QUESTION_NO.search(t)
+    if m:
+        t = t[m.end():]
+    return t.strip(" :：-–—«»")
+
+
+def short_text(text, limit=70):
+    """نص السؤال مختصرًا ليصلح عنوانًا لعمود أو بطاقة."""
+    t = question_text(text)
+    return t if len(t) <= limit else t[:limit].rstrip() + "…"
+
+
+def guess_subject(texts, taken):
+    """ترجيح اسم المادة بعدّ كلماتها الدالة في نصوص أسئلة المجموعة."""
+    blob = normalize(" ".join(texts))
+    scores = {name: sum(blob.count(normalize(h)) for h in hints)
+              for name, hints in SUBJECT_HINTS.items()}
+    best = max(scores, key=scores.get)
+    if scores[best] == 0 or best in taken:
+        for name in SUBJECT_HINTS:
+            if name not in taken:
+                return name
+        return f"المادة {len(taken) + 1}"
+    return best
+
+
+@app.route("/detail", methods=["POST"])
+def detail():
+    """تفكيك تصدير Forms إلى أسئلة ومجموعات مواد ومصفوفة إجابات لكل طالبة."""
+    file = request.files.get("file")
+    if not file or not file.filename:
+        return jsonify(error="لم يتم رفع الملف."), 400
+    try:
+        sheets = read_sheets(file)
+    except Exception:
+        return jsonify(error="تعذّرت قراءة الملف. الصيغ المدعومة: Excel (.xlsx) أو CSV."), 400
+    if not sheets:
+        return jsonify(error="الملف فارغ."), 400
+
+    raw = sheets[0][1]
+    if raw.shape[0] < 2:
+        return jsonify(error="الورقة لا تحتوي بيانات طالبات."), 400
+    headers = ["" if pd.isna(v) else str(v).strip() for v in raw.iloc[0]]
+    body = raw.iloc[1:].reset_index(drop=True)
+
+    def find_meta(keys):
+        """
+        عمود بيانات يُطابق أحد المسميات. تُجرَّب المسميات بترتيبها لا بترتيب
+        الأعمدة، لأن Forms يضيف عمودًا عامًا اسمه «الاسم» يسبق سؤال «اسم الطالب»
+        ويبقى فارغًا في النماذج المجهولة.
+        """
+        plain = [h for h in headers]
+        for key in keys:
+            k = normalize(key)
+            for i, h in enumerate(plain):
+                if normalize(h) == k and not h.startswith((POINTS_PREFIX, NOTES_PREFIX)):
+                    return i
+        for key in keys:
+            k = normalize(key)
+            for i, h in enumerate(plain):
+                if k in normalize(h) and not h.startswith((POINTS_PREFIX, NOTES_PREFIX)):
+                    return i
+        return None
+
+    name_col = find_meta(META_FIELDS["name"])
+    if name_col is None:
+        return jsonify(error="لم يُعثر على عمود اسم الطالبة. يُتوقع سؤال في النموذج "
+                             "عنوانه «اسم الطالب»."), 400
+    class_col = find_meta(META_FIELDS["class"])
+    school_col = find_meta(META_FIELDS["school"])
+    meta_cols = {c for c in (name_col, class_col, school_col) if c is not None}
+    meta_titles = {normalize(headers[c]) for c in meta_cols}
+
+    questions = []
+    for i, h in enumerate(headers):
+        if not h.startswith(POINTS_PREFIX):
+            continue
+        base = h[len(POINTS_PREFIX):].strip()
+        if normalize(base) in meta_titles or i - 1 in meta_cols:
+            continue
+        answer_col = i - 1 if i > 0 and normalize(headers[i - 1]) == normalize(base) else None
+        m = QUESTION_NO.search(base)
+        num = int(str(m.group(1)).translate(ARABIC_DIGITS)) if m else len(questions) + 1
+        col = pd.to_numeric(body.iloc[:, i], errors="coerce")
+        questions.append({
+            "points_col": i, "answer_col": answer_col, "num": num,
+            "text": re.sub(r"\s+", " ", base).strip(),
+            "short": short_text(base),
+            "max": float(col.max()) if col.notna().any() and col.max() > 0 else 1.0,
+        })
+
+    if not questions:
+        return jsonify(error="لم يُعثر على أسئلة في الملف. يُتوقع تصدير Microsoft Forms "
+                             "فيه عمود «النقاط - ...» لكل سؤال."), 400
+
+    # مجموعة مادة جديدة كلما عاد ترقيم الأسئلة إلى البداية
+    sections, current = [], []
+    for i, q in enumerate(questions):
+        if current and q["num"] <= questions[i - 1]["num"]:
+            sections.append(current)
+            current = []
+        current.append(q)
+    if current:
+        sections.append(current)
+
+    taken, section_meta = [], []
+    for si, group in enumerate(sections):
+        label = guess_subject([q["text"] for q in group], taken)
+        taken.append(label)
+        section_meta.append({"name": label, "count": len(group),
+                             "max": round(sum(q["max"] for q in group), 2)})
+        for q in group:
+            q["section"] = si
+            q["indicator"] = guess_indicator(q["text"], label)
+
+    students, skipped, seen = [], [], {}
+    for r in range(len(body)):
+        name = clean_person(body.iat[r, name_col])
+        if not name or name.lower() in ("nan", "none"):
+            skipped.append(r + 2)
+            continue
+        scores, answers = [], []
+        for q in questions:
+            v = to_number(body.iat[r, q["points_col"]])
+            scores.append(float(v) if v is not None else 0.0)
+            a = body.iat[r, q["answer_col"]] if q["answer_col"] is not None else None
+            answers.append("" if a is None or (isinstance(a, float) and pd.isna(a))
+                           else re.sub(r"\s+", " ", str(a)).strip())
+        entry = {
+            "row": r + 2,
+            "name": name,
+            "class": clean_person(body.iat[r, class_col]) if class_col is not None else "",
+            "scores": scores,
+            "answers": answers,
+            "total": round(sum(scores), 2),
+        }
+        # إعادة إرسال النموذج: يُبقى آخر محاولة وتُذكر الأولى للمراجعة
+        key = (normalize(entry["name"]), normalize(entry["class"]))
+        if key in seen:
+            entry["duplicate_of"] = seen[key]["row"]
+        seen[key] = entry
+        students.append(entry)
+
+    dupes = [{"name": e["name"], "class": e["class"], "rows": [e["duplicate_of"], e["row"]]}
+             for e in students if "duplicate_of" in e]
+    kept = list({(normalize(e["name"]), normalize(e["class"])): e for e in students}.values())
+    kept.sort(key=lambda e: (e["class"], -e["total"], e["name"]))
+
+    return jsonify({
+        "questions": [{"num": q["num"], "section": q["section"], "text": q["text"],
+                       "short": q["short"], "indicator": q["indicator"], "max": q["max"]}
+                      for q in questions],
+        "sections": section_meta,
+        "students": kept,
+        "classes": sorted({e["class"] for e in kept if e["class"]}),
+        "max_total": round(sum(q["max"] for q in questions), 2),
+        "duplicates": dupes,
+        "skipped_rows": skipped,
+        "source_rows": len(body),
+    })
+
+
+@app.route("/detail_export", methods=["POST"])
+def detail_export():
+    """تصدير التحليل التفصيلي: بطاقة لكل طالبة، وتحليل للأسئلة، وخطة علاج."""
+    payload = request.get_json(silent=True) or {}
+    students = payload.get("students") or []
+    questions = payload.get("questions") or []
+    if not students or not questions:
+        return jsonify(error="لا توجد بيانات للتصدير."), 400
+    sections = payload.get("sections") or []
+    max_total = payload.get("max_total") or sum(q.get("max", 1) for q in questions)
+
+    wb = Workbook()
+
+    ws = wb.active
+    ws.title = "بطاقات الطالبات"
+    sec_names = [s.get("name", f"مادة {i+1}") for i, s in enumerate(sections)]
+    headers = ["م", "اسم الطالبة", "الفصل", "الدرجة", "النسبة ٪", "التقدير"]
+    headers += [f"{n} ٪" for n in sec_names]
+    headers += ["نقاط القوة", "نقاط الضعف"]
+    rows = []
+    for i, st in enumerate(students, 1):
+        row = [i, st["name"], st.get("class", ""), st.get("total"),
+               st.get("pct"), st.get("level")]
+        row += [(st.get("section_pct") or {}).get(str(k), (st.get("section_pct") or {}).get(k))
+                for k in range(len(sec_names))]
+        row += ["، ".join(st.get("strong") or []), "، ".join(st.get("weak") or [])]
+        rows.append(row)
+    style_sheet(ws, headers, rows)
+
+    ws2 = wb.create_sheet("تحليل الأسئلة")
+    style_sheet(ws2, ["م", "المادة", "رقم السؤال", "المؤشر", "نص السؤال",
+                      "الدرجة القصوى", "عدد المتقنات", "نسبة الإتقان ٪", "حالة المؤشر"],
+                [[i, q.get("subject", ""), f"س{q.get('num', i)}", q.get("indicator", ""),
+                  q.get("text", ""), q.get("max", 1), q.get("right"), q.get("rate"),
+                  q.get("status", "")] for i, q in enumerate(questions, 1)])
+
+    stats = payload.get("class_stats") or []
+    if stats:
+        style_sheet(wb.create_sheet("ملخص الفصول"),
+                    ["الفصل", "عدد الطالبات", "متوسط الدرجة", "متوسط النسبة ٪",
+                     "أعلى درجة", "أدنى درجة", "عدد الضعيفات"],
+                    [[c.get("name"), c.get("count"), c.get("avg"), c.get("avg_pct"),
+                      c.get("best"), c.get("worst"), c.get("weak_count")] for c in stats])
+
+    plan = payload.get("plan") or []
+    if plan:
+        style_sheet(wb.create_sheet("خطة العلاج والمتابعة"),
+                    ["م", "المادة", "الأولوية", "المؤشر المستهدف", "نسبة الإتقان ٪",
+                     "عدد غير المتقنات", "الإجراء العلاجي المقترح"],
+                    [[i, p.get("subject"), p.get("priority"), p.get("indicator"),
+                      p.get("rate"), p.get("missing"), p.get("action")]
+                     for i, p in enumerate(plan, 1)])
+
+    ws5 = wb.create_sheet("مصفوفة الإجابات")
+    style_sheet(ws5,
+                ["اسم الطالبة", "الفصل"]
+                + [f"س{q.get('num')} - {q.get('indicator') or q.get('short', '')}"[:60]
+                   for q in questions]
+                + ["المجموع"],
+                [[st["name"], st.get("class", "")]
+                 + ["✓" if v else "✗" for v in st.get("scores", [])]
+                 + [st.get("total")] for st in students])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name="التحليل_التفصيلي.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @app.route("/health")
 def health():
     """طلب خفيف تستدعيه الصفحة عند فتحها لإيقاظ الخدمة قبل أول رفع ملف."""

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>تحليل نتائج الاختبارات — وزارة التعليم</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Amiri:wght@400;700&family=El+Messiri:wght@400;500;600;700&family=Aref+Ruqaa:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Amiri:wght@400;700&family=El+Messiri:wght@400;500;600;700&family=Aref+Ruqaa:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   /* الخط السعودي — تُوضع ملفاته في static/fonts ويُستخدم عند توفره */
@@ -18,6 +18,18 @@
     font-family:"Saudi";font-style:normal;font-weight:700;font-display:swap;
     src:url("/static/fonts/Saudi-Bold.woff2") format("woff2"),
         url("/static/fonts/Saudi-Bold.ttf") format("truetype");
+  }
+  /* FS Albert Arabic خط تجاري لا يُشحن مع المشروع. يُستعمل متى كان مثبتًا على
+     الجهاز أو وُضعت ملفاته في static/fonts، وإلا فالبديل Readex Pro. */
+  @font-face{
+    font-family:"FS Albert Arabic";font-style:normal;font-weight:400;font-display:swap;
+    src:local("FS Albert Arabic"), local("FS Albert Arabic Regular"), local("FS Albert Pro"),
+        url("/static/fonts/FSAlbertArabic-Regular.woff2") format("woff2");
+  }
+  @font-face{
+    font-family:"FS Albert Arabic";font-style:normal;font-weight:700;font-display:swap;
+    src:local("FS Albert Arabic Bold"), local("FS Albert Pro Bold"),
+        url("/static/fonts/FSAlbertArabic-Bold.woff2") format("woff2");
   }
 </style>
 <style id="pageOrient">@page{size:A4 portrait;margin:8mm 8mm 10mm}</style>
@@ -32,7 +44,7 @@
   }
   *{box-sizing:border-box}
   /* خلفية الواجهة ورق مربعات كدفتر الرياضيات؛ صفحات التقرير تبقى بيضاء فوقها */
-  body{margin:0;font-family:"Saudi","IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;
+  body{margin:0;font-family:"FS Albert Arabic","Readex Pro","Saudi","IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;
        color:var(--ink);line-height:1.6;background-color:var(--paper);
        background-image:linear-gradient(var(--grid) 1px,transparent 1px),
                         linear-gradient(90deg,var(--grid) 1px,transparent 1px);
@@ -59,12 +71,35 @@
   @media(max-width:640px){.ops{display:none}}
   main{padding:24px 0 80px}
 
-  .maintabs{display:flex;gap:4px;background:#E7ECEA;border-radius:12px;padding:4px;
-            margin:0 0 20px;width:fit-content}
-  .mtab{background:transparent;border:0;padding:10px 24px;color:var(--muted);font-weight:600;
-        border-radius:9px;transition:background .15s,color .15s}
-  .mtab:hover{color:var(--ink)}
-  .mtab.active{color:var(--teal-deep);background:var(--sheet);box-shadow:0 1px 3px rgba(0,0,0,.07)}
+  /* ===== لوحة التنقل الجانبية =====
+     الأقسام مجموعة حسب الغرض، والقسم النشط يُعلَّم بشريط تركوازي على حافته. */
+  .shell{display:grid;grid-template-columns:238px minmax(0,1fr);gap:26px;align-items:start}
+  .side{position:sticky;top:18px;background:var(--sheet);border:1px solid var(--line);
+        border-radius:14px;padding:8px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .side .grp{padding:12px 12px 5px;font-size:.68rem;font-weight:700;color:var(--muted);
+             letter-spacing:.1em}
+  .side .grp:first-child{padding-top:7px}
+  .mtab{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;
+        padding:10px 12px;color:var(--ink);font-weight:500;font-size:.93rem;text-align:start;
+        border-radius:10px;position:relative;transition:background .15s,color .15s}
+  .mtab .ic{width:26px;height:26px;flex:none;border-radius:7px;display:grid;place-items:center;
+            background:#F2F7F5;border:1px solid var(--line);color:var(--muted);
+            font-size:.82rem;font-weight:700}
+  .mtab:hover{background:#F4F8F7}
+  .mtab.active{background:var(--teal-soft);color:var(--teal-deep);font-weight:600}
+  .mtab.active .ic{background:var(--teal);border-color:var(--teal);color:#fff}
+  .mtab.active::before{content:"";position:absolute;inset-inline-start:-8px;top:9px;bottom:9px;
+                       width:3px;border-radius:0 3px 3px 0;background:var(--teal)}
+  .side .sep{height:1px;background:var(--line);margin:8px 10px}
+  .side .foot{padding:4px 12px 10px;font-size:.72rem;color:var(--muted);line-height:1.6}
+  @media(max-width:900px){
+    .shell{grid-template-columns:1fr;gap:16px}
+    .side{position:static;display:flex;gap:6px;overflow-x:auto;padding:6px}
+    .side .grp,.side .sep,.side .foot{display:none}
+    .mtab{width:auto;white-space:nowrap;padding:9px 14px}
+    .mtab .ic{display:none}
+    .mtab.active::before{display:none}
+  }
 
   /* شريط البيانات الثابتة: سطر واحد يعرض القيم الحالية ويُفتح عند الحاجة */
   .settings{background:var(--sheet);border:1px solid var(--line);border-radius:12px;
@@ -219,6 +254,56 @@
   .pgnum{text-align:center;color:var(--muted);font-size:.75rem}
 
   /* ---------- لوحة التحاليل ---------- */
+  /* ===== التحليل التفصيلي ===== */
+  .maprow{display:grid;grid-template-columns:54px minmax(0,1fr) minmax(0,1.05fr);gap:12px;
+          align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+  .maprow:last-child{border-bottom:0}
+  .maprow .qn{font-weight:700;color:var(--teal-deep);font-size:.9rem}
+  .maprow .qt{font-size:.84rem;color:var(--muted);line-height:1.55;
+              display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .maprow input{margin:0}
+  .mapsec{display:flex;align-items:center;gap:12px;margin:20px 0 6px}
+  .mapsec:first-child{margin-top:4px}
+  .mapsec input{margin:0;max-width:260px;font-weight:600}
+  .mapsec span{font-size:.8rem;color:var(--muted)}
+  /* شريط نسبة الإتقان داخل جدول الأسئلة */
+  .bar{display:block;height:7px;border-radius:99px;background:#EDF2F0;overflow:hidden;min-width:70px}
+  .bar i{display:block;height:100%;border-radius:99px;background:var(--l1)}
+  .bar.w i{background:var(--l4)}
+  .bar.c i{background:var(--l5)}
+  /* بطاقة الطالبة */
+  .stcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+  .stcard{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--sheet);
+          break-inside:avoid}
+  .stcard .top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .stcard .top b{font-size:1.02rem}
+  .stcard .top .cls{font-size:.76rem;color:var(--muted)}
+  .stcard .top .sc{margin-inline-start:auto;font-weight:700;color:var(--teal-deep)}
+  .stcard .lv{font-size:.72rem;font-weight:600;padding:2px 9px;border-radius:99px;
+              background:var(--teal-soft);color:var(--teal-deep)}
+  .stcard .lv.w{background:#FDF0E2;color:#A1630F}
+  .stcard .lv.c{background:#FBE9E9;color:var(--red)}
+  .stcard .subs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px}
+  .stcard .subs span{font-size:.73rem;background:#F2F7F5;border:1px solid var(--line);
+                     border-radius:7px;padding:2px 8px;color:var(--muted)}
+  .stcard h4{margin:9px 0 3px;font-size:.76rem;font-weight:700;color:var(--muted);
+             letter-spacing:.04em}
+  .stcard ul{margin:0;padding-inline-start:17px;font-size:.82rem;line-height:1.75}
+  .stcard ul.ok li{color:#17795F}
+  .stcard ul.no li{color:#9C2B2B}
+  .stcard .none{font-size:.8rem;color:var(--muted)}
+  /* مصفوفة الإجابات */
+  .matrix{overflow-x:auto}
+  .matrix table{border-collapse:collapse;font-size:.74rem;white-space:nowrap}
+  .matrix th,.matrix td{border:1px solid var(--line);padding:3px 6px;text-align:center}
+  .matrix th:first-child,.matrix td:first-child{text-align:start;position:sticky;
+         inset-inline-start:0;background:var(--sheet);z-index:1;white-space:nowrap}
+  .matrix td.y{background:#E9F7F0;color:#17795F;font-weight:700}
+  .matrix td.n{background:#FBECEC;color:#9C2B2B;font-weight:700}
+  @media print{
+    .stcards{grid-template-columns:1fr 1fr;gap:8mm}
+    .side,.actions{display:none}
+  }
   .plain tr.up td{background:#F0FAF6}
   .plain tr.down td{background:#FDF3F3}
   .plain tr.sum td{background:#EEF3F2;font-weight:700}
@@ -457,13 +542,23 @@
 </header>
 
 <main class="wrap">
+ <div class="shell">
 
-  <nav class="maintabs no-print">
-    <button class="mtab active" data-pane="paneGrades">تحليل الدرجات</button>
-    <button class="mtab" data-pane="paneThanks">شهادات الشكر</button>
-    <button class="mtab" data-pane="paneAbsent">من لم تختبر</button>
-    <button class="mtab" data-pane="paneProgress">قياس التحسن</button>
+  <nav class="side no-print">
+    <div class="grp">التحليل</div>
+    <button class="mtab active" data-pane="paneGrades"><span class="ic">٪</span>تحليل الدرجات</button>
+    <button class="mtab" data-pane="paneDetail"><span class="ic">؟</span>التحليل التفصيلي</button>
+    <button class="mtab" data-pane="paneProgress"><span class="ic">Δ</span>قياس التحسن</button>
+    <button class="mtab" data-pane="paneAbsent"><span class="ic">!</span>من لم تختبر</button>
+    <div class="sep"></div>
+    <div class="grp">الشهادات</div>
+    <button class="mtab" data-pane="paneThanks"><span class="ic">★</span>شهادات الشكر</button>
+    <div class="sep"></div>
+    <div class="foot">بيانات المدرسة والمعلمة تُضبط مرة واحدة من الشريط أعلى الصفحة،
+      وتظهر في كل تقرير وشهادة.</div>
   </nav>
+
+  <div class="content">
 
   <!-- بيانات ثابتة تخدم التقرير والشهادتين؛ مطوية لأنها تُضبط مرة واحدة -->
   <details class="settings no-print" id="settingsBox">
@@ -477,7 +572,7 @@
       <div><label>نوع الاختبار</label><input type="text" id="m_exam" placeholder="مثال: الاختبار التشخيصي قبلي"></div>
       <div><label>المرحلة الدراسية / الصف</label><input type="text" id="m_grade" placeholder="مثال: سادس"></div>
       <div><label>السنة / الفصل الدراسي</label><input type="text" id="m_term" placeholder="مثال: الفصل الأول / ١٤٤٨هـ"></div>
-      <div><label>اسم المعلمة</label><input type="text" id="m_teacher" placeholder="يظهر في تذييل الصفحة"></div>
+      <div><label>اسم المعلمة</label><input type="text" id="m_teacher" value="هيا عبدالله الدجين" placeholder="يظهر في تذييل الصفحة"></div>
       <div><label>اسم مديرة المدرسة</label><input type="text" id="m_principal" value="جميلة العتيبي"></div>
       <div><label>تاريخ الشهادات</label><input type="text" id="m_date" placeholder="مثال: ١٤٤٨/٢/١٥هـ"></div>
     </div>
@@ -830,6 +925,74 @@
     </section>
 
   </div>
+
+  <div id="paneDetail" class="hidden">
+
+    <section class="panel">
+      <h2><span class="op">؟</span><span>التحليل التفصيلي سؤالًا سؤالًا</span></h2>
+      <p class="lead">يُرفع ملف تصدير الاختبار من Microsoft Forms كما هو. يقرأ البرنامج كل
+        سؤال وإجابة كل طالبة، ويفصل المواد تلقائيًا حين يعود ترقيم الأسئلة إلى البداية،
+        ثم يُخرج لكل طالبة نقاط قوتها ونقاط ضعفها، ولكل سؤال نسبة إتقانه في الصف.</p>
+
+      <div class="drop" id="dt_fileDrop" style="margin-top:18px">
+        <input type="file" id="dt_file" accept=".xlsx,.xls,.csv">
+        <div>ملف نتائج الاختبار
+          <span class="hint">تصدير Microsoft Forms: عمود «النقاط - ...» لكل سؤال</span>
+        </div>
+        <div class="file" id="dt_fileName"></div>
+      </div>
+
+      <div class="actions">
+        <span class="note" id="dt_status"></span>
+      </div>
+      <div class="error" id="dt_error"></div>
+      <div class="detect hidden" id="dt_detect"></div>
+    </section>
+
+    <section class="panel hidden" id="dt_mapPanel">
+      <h2><span class="op">✎</span><span>المواد والمؤشرات</span></h2>
+      <p class="lead">المؤشر هو المهارة التي يقيسها السؤال، وهو ما يظهر في نقاط القوة والضعف
+        وفي خطة العلاج. عُبّئ لكِ من نص السؤال، وتعديله يحسّن التقرير كثيرًا.</p>
+      <div id="dt_map"></div>
+      <div class="actions">
+        <button class="btn-primary" id="dt_run">عرض التحليل</button>
+        <button class="btn-ghost" id="dt_reset">إرجاع المؤشرات لنص السؤال</button>
+      </div>
+    </section>
+
+    <section class="panel hidden" id="dt_resultPanel">
+      <h2><span class="op">Σ</span><span>النتيجة</span></h2>
+      <div class="cards" id="dt_cards"></div>
+      <div class="cbox" style="margin-bottom:22px"><canvas id="dt_chart" height="120"></canvas></div>
+      <div class="actions">
+        <button class="btn-ghost" id="dt_excel">تصدير Excel</button>
+        <button class="btn-ghost" id="dt_print">طباعة التقرير</button>
+        <button class="btn-ghost" id="dt_printCards">طباعة بطاقات الطالبات</button>
+      </div>
+      <div id="dt_body"></div>
+    </section>
+
+    <section class="panel hidden" id="dt_cardsPanel">
+      <h2><span class="op">◻</span><span>بطاقات الطالبات</span></h2>
+      <div class="worksplit" style="grid-template-columns:1fr;margin-bottom:16px">
+        <div class="sidefields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px">
+          <div><label>الفصل</label><select id="dt_scope"><option value="">جميع الفصول</option></select></div>
+          <div><label>بحث باسم الطالبة</label><input type="text" id="dt_search" placeholder="اكتبي جزءًا من الاسم"></div>
+          <div><label>الترتيب</label>
+            <select id="dt_sort">
+              <option value="name">حسب الاسم</option>
+              <option value="total">الأعلى درجة أولًا</option>
+              <option value="low">الأقل درجة أولًا</option>
+            </select></div>
+        </div>
+      </div>
+      <div id="dt_cardsBody"></div>
+    </section>
+
+  </div>
+
+  </div>
+ </div>
 </main>
 
 <footer class="wrap note no-print" style="text-align:center;padding-bottom:34px;border-top:1px solid var(--line);padding-top:16px">الترتيب متسلسل حسب النسبة المئوية، وعند التساوي حسب الاسم أبجديًا.</footer>
@@ -2074,10 +2237,317 @@ $('pg_print').onclick = () => {
   printNode(node, false, $('pg_status'));
 };
 
+/* ---------------- التحليل التفصيلي سؤالًا سؤالًا ---------------- */
+let DT = null, DTVIEW = null;
+const DT_WEAK = 50;   /* نسبة الإتقان التي يُعد ما دونها مؤشرًا يحتاج معالجة */
+const DT_STRONG = 100;
+
+abDrop('dt_fileDrop', 'dt_file', 'dt_fileName');
+function dtError(msg){ const e = $('dt_error'); e.textContent = msg; e.style.display = msg ? 'block' : 'none'; }
+
+const dtFileInput = $('dt_file'), dtFileOnChange = dtFileInput.onchange;
+dtFileInput.onchange = async () => {
+  dtFileOnChange();
+  dtError('');
+  ['dt_mapPanel','dt_resultPanel','dt_cardsPanel'].forEach(id => $(id).classList.add('hidden'));
+  if (!dtFileInput.files[0]) return;
+  $('dt_status').textContent = 'جارٍ قراءة الملف…';
+  try {
+    const fd = new FormData(); fd.append('file', dtFileInput.files[0]);
+    const res = await apiFetch('/detail', {method:'POST', body: fd},
+                               m => $('dt_status').textContent = m);
+    const json = await res.json();
+    if (!res.ok) return dtError(json.error || 'تعذّرت قراءة الملف.');
+    DT = json;
+    DT.questions.forEach(q => q.indicator = q.indicator || q.short);
+    const notes = [];
+    notes.push(`قُرئت ${arabicDigits(json.students.length)} طالبة و`
+      + `${arabicDigits(json.questions.length)} سؤالًا في `
+      + `${arabicDigits(json.sections.length)} مواد، بمجموع ${fmt(json.max_total)} درجة.`);
+    if (json.duplicates.length) notes.push('إجابات مكرّرة (أُبقيت الأخيرة): '
+      + json.duplicates.map(d => d.name).join('، '));
+    if (json.skipped_rows.length) notes.push('صفوف بلا اسم طالبة فتُركت: '
+      + json.skipped_rows.map(arabicDigits).join('، '));
+    $('dt_detect').textContent = notes.join('\n');
+    $('dt_detect').classList.remove('hidden');
+    $('dt_scope').innerHTML = '<option value="">جميع الفصول</option>'
+      + json.classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    dtRenderMap();
+    $('dt_mapPanel').classList.remove('hidden');
+    $('dt_mapPanel').scrollIntoView({behavior:'smooth'});
+  } catch (e) { dtError(OFFLINE_MSG); }
+  finally { $('dt_status').textContent = ''; }
+};
+
+/* جدول تسمية المواد والمؤشرات */
+function dtRenderMap(){
+  $('dt_map').innerHTML = DT.sections.map((sec, si) => {
+    const qs = DT.questions.map((q, i) => ({q, i})).filter(x => x.q.section === si);
+    return `<div class="mapsec">
+        <input type="text" data-sec="${si}" value="${esc(sec.name)}">
+        <span>${arabicDigits(qs.length)} أسئلة · ${fmt(sec.max)} درجة</span>
+      </div>
+      ${qs.map(({q, i}) => `<div class="maprow">
+        <div class="qn">س${arabicDigits(q.num)}</div>
+        <div class="qt" title="${esc(q.text)}">${esc(q.text)}</div>
+        <input type="text" data-q="${i}" value="${esc(q.indicator)}" placeholder="المؤشر">
+      </div>`).join('')}`;
+  }).join('');
+  $('dt_map').querySelectorAll('[data-sec]').forEach(el =>
+    el.addEventListener('input', () => { DT.sections[+el.dataset.sec].name = el.value; }));
+  $('dt_map').querySelectorAll('[data-q]').forEach(el =>
+    el.addEventListener('input', () => { DT.questions[+el.dataset.q].indicator = el.value; }));
+}
+$('dt_reset').onclick = () => {
+  if (!DT) return;
+  DT.questions.forEach(q => q.indicator = q.auto || q.short);
+  dtRenderMap();
+};
+
+/* حساب التحليل كاملًا من المصفوفة الخام */
+function dtCompute(){
+  const qs = DT.questions.map((q, i) => {
+    const right = DT.students.reduce((a, st) => a + (st.scores[i] >= q.max ? 1 : 0), 0);
+    const rate = DT.students.length ? round1(right / DT.students.length * 100) : 0;
+    return {...q, i, subject: (DT.sections[q.section] || {}).name || '',
+            indicator: (q.indicator || q.short).trim() || q.short,
+            right, rate,
+            status: rate < DT_WEAK ? 'يحتاج معالجة' : rate < 80 ? 'يحتاج متابعة' : 'متقَن'};
+  });
+  const thr = ['t_excellent','t_vgood','t_good','t_pass'].map(k => parseFloat($(k).value));
+  const students = DT.students.map(st => {
+    const pct = round1(st.total / DT.max_total * 100);
+    const section_pct = {};
+    DT.sections.forEach((sec, si) => {
+      const idx = qs.filter(q => q.section === si);
+      const got = idx.reduce((a, q) => a + st.scores[q.i], 0);
+      const max = idx.reduce((a, q) => a + q.max, 0);
+      section_pct[si] = max ? round1(got / max * 100) : 0;
+    });
+    return {...st, pct, level: levelOf(pct, thr), section_pct,
+            strong: qs.filter(q => st.scores[q.i] >= q.max).map(q => q.indicator),
+            weak:   qs.filter(q => st.scores[q.i] <  q.max).map(q => q.indicator)};
+  });
+  const nums = students.map(s => s.total);
+  const classes = [...new Set(students.map(s => s.class).filter(Boolean))].sort();
+  const class_stats = classes.map(c => {
+    const rows = students.filter(s => s.class === c), t = rows.map(r => r.total);
+    return {name: c, count: rows.length,
+            avg: round1(t.reduce((a, b) => a + b, 0) / rows.length),
+            avg_pct: round1(rows.reduce((a, r) => a + r.pct, 0) / rows.length),
+            best: Math.max(...t), worst: Math.min(...t),
+            weak_count: rows.filter(r => r.pct < 50).length};
+  });
+  /* خطة العلاج: أضعف خمسة مؤشرات في كل مادة */
+  const plan = [];
+  DT.sections.forEach((sec, si) => {
+    qs.filter(q => q.section === si && q.rate < 80)
+      .sort((a, b) => a.rate - b.rate).slice(0, 5)
+      .forEach((q, k) => plan.push({
+        subject: sec.name, priority: k === 0 ? 'معالجة أولوية (١)' : `متابعة (${arabicDigits(k + 1)})`,
+        indicator: `س${q.num} - ${q.indicator}`, rate: q.rate,
+        missing: DT.students.length - q.right,
+        action: q.rate < DT_WEAK ? 'حصة علاجية مركزة وأوراق عمل تطبيقية'
+                                 : 'مراجعة المؤشر وتعزيز التطبيق العملي'}));
+  });
+  return {questions: qs, students, classes, class_stats, plan,
+          sections: DT.sections, max_total: DT.max_total,
+          overall: {count: students.length,
+                    avg: round1(nums.reduce((a, b) => a + b, 0) / nums.length),
+                    avg_pct: round1(students.reduce((a, s) => a + s.pct, 0) / students.length),
+                    best: Math.max(...nums), worst: Math.min(...nums),
+                    weak_count: students.filter(s => s.pct < 50).length,
+                    mastered: qs.filter(q => q.rate >= 80).length,
+                    needs: qs.filter(q => q.rate < DT_WEAK).length}};
+}
+const round1 = v => Math.round(v * 10) / 10;
+function levelOf(pct, [ex, vg, gd, ps]){
+  return pct >= ex ? 'ممتاز' : pct >= vg ? 'جيد جدًا' : pct >= gd ? 'جيد'
+       : pct >= ps ? 'مقبول' : 'ضعيف';
+}
+
+$('dt_run').onclick = () => {
+  if (!DT) return;
+  DTVIEW = dtCompute();
+  dtRender();
+  $('dt_resultPanel').scrollIntoView({behavior:'smooth'});
+};
+
+function barCls(rate){ return rate < DT_WEAK ? 'bar c' : rate < 80 ? 'bar w' : 'bar'; }
+
+function dtRender(){
+  const V = DTVIEW, o = V.overall;
+  $('dt_cards').innerHTML = `
+    <div class="card"><b>${arabicDigits(o.count)}</b><span>طالبة</span></div>
+    <div class="card"><b>${fmt(o.avg)} / ${fmt(V.max_total)}</b><span>متوسط الدرجة</span></div>
+    <div class="card"><b>${fmt(o.avg_pct)}٪</b><span>متوسط النسبة</span></div>
+    <div class="card"><b>${arabicDigits(o.best)} / ${arabicDigits(o.worst)}</b><span>أعلى / أدنى درجة</span></div>
+    <div class="card"><b>${arabicDigits(o.needs)}</b><span>مؤشر يحتاج معالجة</span></div>
+    <div class="card"><b>${arabicDigits(o.weak_count)}</b><span>طالبة دون ٥٠٪</span></div>`;
+
+  if (typeof Chart === 'undefined'){
+    const box = $('dt_chart').parentElement;
+    box.style.height = 'auto';
+    box.innerHTML = '<p class="note" style="text-align:center;padding:14px 0;margin:0">'
+      + 'تعذّر تحميل مكتبة الرسوم البيانية. الجداول أدناه كاملة.</p>';
+  } else {
+    const sorted = [...V.questions].sort((a, b) => a.rate - b.rate);
+    makeChart('dt_chart', {
+      type: 'bar',
+      data: {labels: sorted.map(q => `س${arabicDigits(q.num)} ${q.subject}`),
+             datasets: [{label: 'نسبة الإتقان ٪', data: sorted.map(q => q.rate),
+               backgroundColor: sorted.map(q => q.rate < DT_WEAK ? '#F26D6D'
+                                               : q.rate < 80 ? '#F39A3C' : '#4CBF8E')}]},
+      options: {responsive:true, maintainAspectRatio:false,
+        plugins:{legend:{display:false},
+                 title:{display:true, text:'نسبة إتقان كل سؤال، من الأضعف إلى الأقوى'},
+                 tooltip:{callbacks:{afterLabel: c => sorted[c.dataIndex].indicator}}},
+        scales:{y:{beginAtZero:true, max:100, ticks:{callback: v => v + '٪'}}}},
+    });
+  }
+
+  let html = `<div class="clsblock"><h3>تحليل الأسئلة
+      <span class="cnt">${arabicDigits(V.questions.length)}</span></h3>
+    <p class="why">مرتبة من الأضعف إتقانًا. ما دون ${arabicDigits(DT_WEAK)}٪ يحتاج معالجة.</p>
+    <table class="plain"><thead><tr><th>المادة</th><th>السؤال</th><th>المؤشر</th>
+      <th>عدد المتقنات</th><th>نسبة الإتقان</th><th></th><th>الحالة</th></tr></thead><tbody>
+    ${[...V.questions].sort((a, b) => a.rate - b.rate).map(q => `<tr>
+      <td>${esc(q.subject)}</td><td>س${arabicDigits(q.num)}</td>
+      <td title="${esc(q.text)}">${esc(q.indicator)}</td>
+      <td>${arabicDigits(q.right)} من ${arabicDigits(V.overall.count)}</td>
+      <td><b>${fmt(q.rate)}٪</b></td>
+      <td style="width:110px"><span class="${barCls(q.rate)}"><i style="width:${q.rate}%"></i></span></td>
+      <td class="why">${esc(q.status)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+
+  html += `<div class="clsblock"><h3>أداء المواد</h3>
+    <table class="plain"><thead><tr><th>المادة</th><th>عدد الأسئلة</th><th>الدرجة القصوى</th>
+      <th>متوسط إتقان الصف</th><th>أقوى مؤشر</th><th>أضعف مؤشر</th></tr></thead><tbody>
+    ${V.sections.map((sec, si) => {
+      const qs = V.questions.filter(q => q.section === si);
+      if (!qs.length) return '';
+      const avg = round1(qs.reduce((a, q) => a + q.rate, 0) / qs.length);
+      const hi = qs.reduce((a, b) => a.rate >= b.rate ? a : b);
+      const lo = qs.reduce((a, b) => a.rate <= b.rate ? a : b);
+      return `<tr><td><b>${esc(sec.name)}</b></td><td>${arabicDigits(qs.length)}</td>
+        <td>${fmt(qs.reduce((a, q) => a + q.max, 0))}</td><td><b>${fmt(avg)}٪</b></td>
+        <td>${esc(hi.indicator)} (${fmt(hi.rate)}٪)</td>
+        <td>${esc(lo.indicator)} (${fmt(lo.rate)}٪)</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+
+  if (V.classes.length > 1){
+    html += `<div class="clsblock"><h3>ملخص الفصول</h3>
+      <table class="plain"><thead><tr><th>الفصل</th><th>عدد الطالبات</th><th>متوسط الدرجة</th>
+        <th>متوسط النسبة</th><th>أعلى</th><th>أدنى</th><th>دون ٥٠٪</th></tr></thead><tbody>
+      ${V.class_stats.map(c => `<tr><td>${esc(c.name)}</td><td>${arabicDigits(c.count)}</td>
+        <td>${fmt(c.avg)}</td><td>${fmt(c.avg_pct)}٪</td><td>${arabicDigits(c.best)}</td>
+        <td>${arabicDigits(c.worst)}</td><td>${arabicDigits(c.weak_count)}</td></tr>`).join('')}
+      <tr class="sum"><td>الصف كامل</td><td>${arabicDigits(V.overall.count)}</td>
+        <td>${fmt(V.overall.avg)}</td><td>${fmt(V.overall.avg_pct)}٪</td>
+        <td>${arabicDigits(V.overall.best)}</td><td>${arabicDigits(V.overall.worst)}</td>
+        <td>${arabicDigits(V.overall.weak_count)}</td></tr></tbody></table></div>`;
+  }
+
+  if (V.plan.length){
+    html += `<div class="clsblock"><h3>خطة العلاج والمتابعة
+        <span class="cnt">${arabicDigits(V.plan.length)}</span></h3>
+      <p class="why">أضعف المؤشرات في كل مادة، مرتبة بالأولوية.</p>
+      <table class="plain"><thead><tr><th>م</th><th>المادة</th><th>الأولوية</th>
+        <th>المؤشر المستهدف</th><th>نسبة الإتقان</th><th>عدد غير المتقنات</th>
+        <th>الإجراء المقترح</th></tr></thead><tbody>
+      ${V.plan.map((p, i) => `<tr><td>${arabicDigits(i + 1)}</td><td>${esc(p.subject)}</td>
+        <td>${esc(p.priority)}</td><td>${esc(p.indicator)}</td><td><b>${fmt(p.rate)}٪</b></td>
+        <td>${arabicDigits(p.missing)}</td><td class="why">${esc(p.action)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+
+  html += `<div class="clsblock"><h3>مصفوفة الإجابات</h3>
+    <p class="why">صف لكل طالبة وعمود لكل سؤال. مرّري المؤشر على رأس العمود لقراءة المؤشر.</p>
+    <div class="matrix"><table><thead><tr><th>الطالبة</th>
+      ${V.questions.map(q => `<th title="${esc(q.subject)} — ${esc(q.indicator)}">س${arabicDigits(q.num)}</th>`).join('')}
+      <th>المجموع</th></tr></thead><tbody>
+    ${V.students.map(st => `<tr><td>${esc(st.name)}</td>
+      ${V.questions.map(q => st.scores[q.i] >= q.max ? '<td class="y">✓</td>' : '<td class="n">✗</td>').join('')}
+      <td><b>${arabicDigits(st.total)}</b></td></tr>`).join('')}
+    </tbody></table></div></div>`;
+
+  $('dt_body').innerHTML = html;
+  $('dt_resultPanel').classList.remove('hidden');
+  $('dt_cardsPanel').classList.remove('hidden');
+  dtCards();
+}
+
+/* بطاقة لكل طالبة: الدرجة والتقدير ونقاط القوة والضعف */
+function dtCardHTML(st){
+  const V = DTVIEW;
+  const lv = st.pct >= 80 ? '' : st.pct >= 50 ? ' w' : ' c';
+  return `<div class="stcard">
+    <div class="top"><b>${esc(st.name)}</b>
+      ${st.class ? `<span class="cls">${esc(st.class)}</span>` : ''}
+      <span class="lv${lv}">${esc(st.level)}</span>
+      <span class="sc">${arabicDigits(st.total)} / ${fmt(V.max_total)} · ${fmt(st.pct)}٪</span></div>
+    <div class="subs">${V.sections.map((sec, si) =>
+      `<span>${esc(sec.name)} ${fmt(st.section_pct[si])}٪</span>`).join('')}</div>
+    <h4>نقاط القوة</h4>
+    ${st.strong.length ? `<ul class="ok">${st.strong.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
+                       : '<p class="none">لم تُتقن أيًّا من المؤشرات في هذا الاختبار.</p>'}
+    <h4>نقاط تحتاج دعمًا</h4>
+    ${st.weak.length ? `<ul class="no">${st.weak.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
+                     : '<p class="none">أتقنت جميع المؤشرات — أحسنتِ.</p>'}
+  </div>`;
+}
+function dtCards(){
+  if (!DTVIEW) return;
+  const scope = $('dt_scope').value, q = $('dt_search').value.trim();
+  const sort = $('dt_sort').value;
+  let list = DTVIEW.students.filter(s => (!scope || s.class === scope)
+    && (!q || s.name.includes(q)));
+  list = [...list].sort(sort === 'total' ? (a, b) => b.total - a.total
+                      : sort === 'low'   ? (a, b) => a.total - b.total
+                      : (a, b) => a.name.localeCompare(b.name, 'ar'));
+  $('dt_cardsBody').innerHTML = list.length
+    ? `<p class="why" style="margin-bottom:12px">${arabicDigits(list.length)} بطاقة.</p>
+       <div class="stcards">${list.map(dtCardHTML).join('')}</div>`
+    : '<p class="note">لا توجد طالبة مطابقة.</p>';
+}
+['dt_scope','dt_search','dt_sort'].forEach(id => $(id).addEventListener('input', dtCards));
+
+$('dt_excel').onclick = async () => {
+  if (!DTVIEW) return;
+  const res = await apiFetch('/detail_export', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify(DTVIEW)});
+  if (!res.ok) return dtError('فشل التصدير.');
+  downloadBlob(await res.blob(), 'التحليل_التفصيلي.xlsx');
+};
+
+function dtReportHead(m, title){
+  return `<h2 style="text-align:center;margin:0 0 4mm">${esc(title)}</h2>
+    <p style="text-align:center;color:#555;margin:0 0 8mm">${esc(m.school || '')}
+      ${m.subject && m.subject !== '—' ? ' — ' + esc(m.subject) : ''}
+      ${m.date ? ' — ' + esc(m.date) : ''}
+      ${m.teacher ? '<br>معلمة المادة: ' + esc(m.teacher) : ''}</p>`;
+}
+$('dt_print').onclick = () => {
+  if (!DTVIEW) return;
+  const node = document.createElement('div');
+  node.style.cssText = 'padding:12mm;background:#fff';
+  node.innerHTML = dtReportHead(meta(), 'التحليل التفصيلي للاختبار')
+    + $('dt_cards').outerHTML + $('dt_body').innerHTML;
+  printNode(node, false, $('dt_status'));
+};
+$('dt_printCards').onclick = () => {
+  if (!DTVIEW) return;
+  const node = document.createElement('div');
+  node.style.cssText = 'padding:12mm;background:#fff';
+  node.innerHTML = dtReportHead(meta(), 'بطاقات نقاط القوة والضعف')
+    + ($('dt_cardsBody').querySelector('.stcards')?.outerHTML || '');
+  printNode(node, false, $('dt_status'));
+};
+
 /* ---------------- التبويبات الرئيسية ---------------- */
 document.querySelectorAll('.mtab').forEach(btn => btn.onclick = () => {
   document.querySelectorAll('.mtab').forEach(b => b.classList.toggle('active', b === btn));
-  ['paneGrades','paneThanks','paneAbsent','paneProgress']
+  ['paneGrades','paneThanks','paneAbsent','paneProgress','paneDetail']
     .forEach(id => $(id).classList.toggle('hidden', id !== btn.dataset.pane));
   window.scrollTo({top:0, behavior:'smooth'});
 });
