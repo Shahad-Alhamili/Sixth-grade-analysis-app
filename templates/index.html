@@ -262,7 +262,16 @@
   .maprow .qt{font-size:.84rem;color:var(--muted);line-height:1.55;
               display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .maprow input{margin:0}
+  .mapmode{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 14px;
+           background:#F4F8F7;border:1px solid var(--line);border-radius:10px;margin-bottom:6px}
+  .mapmode label{margin:0;font-size:.86rem;font-weight:600}
+  .mapmode select,.mapmode input{margin:0;max-width:230px}
   .mapsec{display:flex;align-items:center;gap:12px;margin:20px 0 6px}
+  .mapsec.off{opacity:.45}
+  .mapsec .tick{display:flex;align-items:center;gap:7px;font-size:.84rem;font-weight:600;
+                color:var(--muted);cursor:pointer;user-select:none}
+  .mapsec .tick input{width:16px;height:16px;accent-color:var(--teal);cursor:pointer}
+  .maprow.off{opacity:.4}
   .mapsec:first-child{margin-top:4px}
   .mapsec input{margin:0;max-width:260px;font-weight:600}
   .mapsec span{font-size:.8rem;color:var(--muted)}
@@ -2074,11 +2083,8 @@ function pgRender(){
     <div class="card"><b>${pgSign(o.avg_gain)}</b><span>متوسط التحسن (نقطة مئوية)</span></div>
     <div class="card"><b>${fmt(o.avg_pre)}٪ ← ${fmt(o.avg_post)}٪</b><span>متوسط النسبة</span></div>`;
 
-  if (typeof Chart === 'undefined'){
-    const box = $('pg_chart').parentElement;
-    box.style.height = 'auto';
-    box.innerHTML = '<p class="note" style="text-align:center;padding:14px 0;margin:0">'
-      + 'تعذّر تحميل مكتبة الرسوم البيانية. الجداول أدناه كاملة.</p>';
+  if (typeof Chart === 'undefined' || !chartReady('pg_chart')){
+    chartFallback('pg_chart');
   } else {
     makeChart('pg_chart', {
       type: 'bar',
@@ -2237,6 +2243,30 @@ $('pg_print').onclick = () => {
   printNode(node, false, $('pg_status'));
 };
 
+/* بديل الرسم حين يتعذّر تحميل المكتبة: يُخفى الـcanvas ولا يُحذف، لأن حذفه
+   كان يُسقط إعادة التشغيل بعد تعديل المؤشرات. */
+function chartFallback(id){
+  const c = $(id);
+  if (!c) return;
+  const box = c.parentElement;
+  c.style.display = 'none';
+  box.style.height = 'auto';
+  if (!box.querySelector('.chartnote')){
+    const note = document.createElement('p');
+    note.className = 'note chartnote';
+    note.style.cssText = 'text-align:center;padding:14px 0;margin:0';
+    note.textContent = 'تعذّر تحميل مكتبة الرسوم البيانية. الجداول أدناه كاملة.';
+    box.appendChild(note);
+  }
+}
+function chartReady(id){
+  const c = $(id);
+  if (c) c.style.display = '';
+  const note = c && c.parentElement.querySelector('.chartnote');
+  if (note) note.remove();
+  return !!c;
+}
+
 /* ---------------- التحليل التفصيلي سؤالًا سؤالًا ---------------- */
 let DT = null, DTVIEW = null;
 const DT_WEAK = 50;   /* نسبة الإتقان التي يُعد ما دونها مؤشرًا يحتاج معالجة */
@@ -2281,20 +2311,63 @@ dtFileInput.onchange = async () => {
 
 /* جدول تسمية المواد والمؤشرات */
 function dtRenderMap(){
-  $('dt_map').innerHTML = DT.sections.map((sec, si) => {
+  const single = $('dt_single') && $('dt_single').checked;
+  const head = `<div class="mapmode">
+      <label class="tick" style="display:flex;align-items:center;gap:7px;cursor:pointer">
+        <input type="checkbox" id="dt_single" ${single ? 'checked' : ''}
+               style="width:16px;height:16px;accent-color:var(--teal)">
+        الملف كله مادة واحدة
+      </label>
+      <input type="text" id="dt_oneName" value="${esc(DT.oneName || 'الرياضيات')}"
+             placeholder="اسم المادة" ${single ? '' : 'disabled'}>
+      <span class="hint" style="margin:0">عُثر في الملف على
+        ${arabicDigits(DT.sections.length)} مواد لأن ترقيم الأسئلة يعود إلى البداية مع كل مادة.
+        أزيلي علامة أي مادة لا تخصك فتُستبعد من التحليل كاملًا.</span>
+    </div>`;
+  if (single){
+    $('dt_map').innerHTML = head
+      + `<div class="mapsec"><span>${arabicDigits(DT.questions.length)} سؤالًا ·
+          ${fmt(DT.max_total)} درجة — كلها تُحلَّل كمادة واحدة</span></div>`
+      + DT.questions.map((q, i) => `<div class="maprow">
+          <div class="qn">س${arabicDigits(i + 1)}</div>
+          <div class="qt" title="${esc(q.text)}">${esc(q.text)}</div>
+          <input type="text" data-q="${i}" value="${esc(q.indicator)}" placeholder="المؤشر">
+        </div>`).join('');
+    dtBindMap();
+    return;
+  }
+  $('dt_map').innerHTML = head + DT.sections.map((sec, si) => {
     const qs = DT.questions.map((q, i) => ({q, i})).filter(x => x.q.section === si);
-    return `<div class="mapsec">
+    const on = sec.on !== false;
+    return `<div class="mapsec${on ? '' : ' off'}">
+        <label class="tick"><input type="checkbox" data-on="${si}" ${on ? 'checked' : ''}></label>
         <input type="text" data-sec="${si}" value="${esc(sec.name)}">
         <span>${arabicDigits(qs.length)} أسئلة · ${fmt(sec.max)} درجة</span>
       </div>
-      ${qs.map(({q, i}) => `<div class="maprow">
+      ${qs.map(({q, i}) => `<div class="maprow${on ? '' : ' off'}">
         <div class="qn">س${arabicDigits(q.num)}</div>
         <div class="qt" title="${esc(q.text)}">${esc(q.text)}</div>
-        <input type="text" data-q="${i}" value="${esc(q.indicator)}" placeholder="المؤشر">
+        <input type="text" data-q="${i}" value="${esc(q.indicator)}" placeholder="المؤشر"
+               ${on ? '' : 'disabled'}>
       </div>`).join('')}`;
   }).join('');
+  dtBindMap();
+}
+function dtBindMap(){
+  const one = $('dt_oneName');
+  if (one) one.addEventListener('input', () => { DT.oneName = one.value; });
+  const single = $('dt_single');
+  if (single) single.addEventListener('change', () => {
+    DT.single = single.checked;
+    dtRenderMap();
+  });
   $('dt_map').querySelectorAll('[data-sec]').forEach(el =>
     el.addEventListener('input', () => { DT.sections[+el.dataset.sec].name = el.value; }));
+  $('dt_map').querySelectorAll('[data-on]').forEach(el =>
+    el.addEventListener('change', () => {
+      DT.sections[+el.dataset.on].on = el.checked;
+      dtRenderMap();
+    }));
   $('dt_map').querySelectorAll('[data-q]').forEach(el =>
     el.addEventListener('input', () => { DT.questions[+el.dataset.q].indicator = el.value; }));
 }
@@ -2306,25 +2379,41 @@ $('dt_reset').onclick = () => {
 
 /* حساب التحليل كاملًا من المصفوفة الخام */
 function dtCompute(){
+  // وضع المادة الواحدة يدمج كل الأسئلة، وإلا تُستبعد المواد غير المعلَّمة
+  const single = DT.single === true;
+  const sections = single
+    ? [{name: (DT.oneName || 'الرياضيات').trim() || 'الرياضيات'}]
+    : DT.sections.filter(sec => sec.on !== false);
+  const keep = single
+    ? DT.questions.map((q, i) => i)
+    : DT.questions.map((q, i) => i)
+        .filter(i => DT.sections[DT.questions[i].section].on !== false);
+  const secIndex = {};
+  if (!single) DT.sections.forEach((sec, si) => {
+    if (sec.on !== false) secIndex[si] = sections.indexOf(sec);
+  });
   const qs = DT.questions.map((q, i) => {
     const right = DT.students.reduce((a, st) => a + (st.scores[i] >= q.max ? 1 : 0), 0);
     const rate = DT.students.length ? round1(right / DT.students.length * 100) : 0;
-    return {...q, i, subject: (DT.sections[q.section] || {}).name || '',
+    const si = single ? 0 : secIndex[q.section];
+    return {...q, i, section: si, subject: (sections[si] || {}).name || '',
             indicator: (q.indicator || q.short).trim() || q.short,
             right, rate,
             status: rate < DT_WEAK ? 'يحتاج معالجة' : rate < 80 ? 'يحتاج متابعة' : 'متقَن'};
-  });
+  }).filter(q => keep.includes(q.i));
+  const max_total = round1(qs.reduce((a, q) => a + q.max, 0));
   const thr = ['t_excellent','t_vgood','t_good','t_pass'].map(k => parseFloat($(k).value));
   const students = DT.students.map(st => {
-    const pct = round1(st.total / DT.max_total * 100);
+    const total = round1(qs.reduce((a, q) => a + st.scores[q.i], 0));
+    const pct = max_total ? round1(total / max_total * 100) : 0;
     const section_pct = {};
-    DT.sections.forEach((sec, si) => {
+    sections.forEach((sec, si) => {
       const idx = qs.filter(q => q.section === si);
       const got = idx.reduce((a, q) => a + st.scores[q.i], 0);
       const max = idx.reduce((a, q) => a + q.max, 0);
       section_pct[si] = max ? round1(got / max * 100) : 0;
     });
-    return {...st, pct, level: levelOf(pct, thr), section_pct,
+    return {...st, total, pct, level: levelOf(pct, thr), section_pct,
             strong: qs.filter(q => st.scores[q.i] >= q.max).map(q => q.indicator),
             weak:   qs.filter(q => st.scores[q.i] <  q.max).map(q => q.indicator)};
   });
@@ -2340,7 +2429,7 @@ function dtCompute(){
   });
   /* خطة العلاج: أضعف خمسة مؤشرات في كل مادة */
   const plan = [];
-  DT.sections.forEach((sec, si) => {
+  sections.forEach((sec, si) => {
     qs.filter(q => q.section === si && q.rate < 80)
       .sort((a, b) => a.rate - b.rate).slice(0, 5)
       .forEach((q, k) => plan.push({
@@ -2351,7 +2440,7 @@ function dtCompute(){
                                  : 'مراجعة المؤشر وتعزيز التطبيق العملي'}));
   });
   return {questions: qs, students, classes, class_stats, plan,
-          sections: DT.sections, max_total: DT.max_total,
+          sections, max_total,
           overall: {count: students.length,
                     avg: round1(nums.reduce((a, b) => a + b, 0) / nums.length),
                     avg_pct: round1(students.reduce((a, s) => a + s.pct, 0) / students.length),
@@ -2385,11 +2474,8 @@ function dtRender(){
     <div class="card"><b>${arabicDigits(o.needs)}</b><span>مؤشر يحتاج معالجة</span></div>
     <div class="card"><b>${arabicDigits(o.weak_count)}</b><span>طالبة دون ٥٠٪</span></div>`;
 
-  if (typeof Chart === 'undefined'){
-    const box = $('dt_chart').parentElement;
-    box.style.height = 'auto';
-    box.innerHTML = '<p class="note" style="text-align:center;padding:14px 0;margin:0">'
-      + 'تعذّر تحميل مكتبة الرسوم البيانية. الجداول أدناه كاملة.</p>';
+  if (typeof Chart === 'undefined' || !chartReady('dt_chart')){
+    chartFallback('dt_chart');
   } else {
     const sorted = [...V.questions].sort((a, b) => a.rate - b.rate);
     makeChart('dt_chart', {
