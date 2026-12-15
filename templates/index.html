@@ -288,7 +288,10 @@
   .official textarea{margin:0;font-size:.8rem;min-height:62px;line-height:1.6}
   .official input{margin:0;font-size:.82rem}
   .mapsec:first-child{margin-top:4px}
-  .mapsec input{margin:0;max-width:260px;font-weight:600}
+  .mapsec input[type="text"]{margin:0;max-width:240px;font-weight:600}
+  .sheetpick{display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);
+             font-weight:600;margin-inline-start:auto}
+  .sheetpick select{margin:0;max-width:140px;font-size:.82rem;padding:5px 8px}
   .mapsec span{font-size:.8rem;color:var(--muted)}
   /* شريط نسبة الإتقان داخل جدول الأسئلة */
   .bar{display:block;height:7px;border-radius:99px;background:#EDF2F0;overflow:hidden;min-width:70px}
@@ -2329,42 +2332,52 @@ dtFileInput.onchange = async () => {
   finally { $('dt_status').textContent = ''; }
 };
 
-/* جدول تسمية المؤشرات. التحليل يقتصر على مادة واحدة: الرياضيات ما لم تُغيَّر. */
-function dtPickDefault(){
-  const i = DT.sections.findIndex(sec => normalizeAr(sec.name).includes('رياضيات'));
-  return i >= 0 ? i : 0;
-}
+/* جدول المؤشرات. تُختار المواد المشمولة، ولكل مادة ورقتها في ملف الوزارة. */
+const MOE_SHEETS = ['الرياضيات', 'القراءة', 'العلوم'];
 const normalizeAr = t => String(t || '').replace(/[ً-ْـ]/g, '')
   .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+function dtGuessSheet(name){
+  const n = normalizeAr(name);
+  return MOE_SHEETS.find(x => n.includes(normalizeAr(x)))
+      || (n.includes('لغت') || n.includes('عربي') ? 'القراءة' : '-');
+}
+function dtInitSections(){
+  DT.sections.forEach((sec, i) => {
+    if (sec.on === undefined) sec.on = normalizeAr(sec.name).includes('رياضيات');
+    if (sec.sheet === undefined) sec.sheet = dtGuessSheet(sec.name);
+  });
+  if (!DT.sections.some(x => x.on)) DT.sections[0].on = true;
+}
 
 function dtRenderMap(){
-  if (DT.pick === undefined) DT.pick = dtPickDefault();
-  const sec = DT.sections[DT.pick] || DT.sections[0];
-  const qs = DT.questions.map((q, i) => ({q, i})).filter(x => x.q.section === DT.pick);
-  const dropped = DT.questions.length - qs.length;
-  const others = DT.sections.filter((_, i) => i !== DT.pick).map(x => x.name);
-
-  const picker = DT.sections.length > 1 ? `<div class="mapmode">
-      <label for="dt_subject">مادة التحليل</label>
-      <select id="dt_subject">${DT.sections.map((x, i) =>
-        `<option value="${i}" ${i === DT.pick ? 'selected' : ''}>${esc(x.name)}
-          (${arabicDigits(DT.questions.filter(q => q.section === i).length)} أسئلة)</option>`).join('')}</select>
-      <span class="hint" style="margin:0">الملف يضم أسئلة
-        ${others.map(esc).join(' و')} أيضًا — استُبعدت
-        (${arabicDigits(dropped)} سؤالًا) ولا تدخل الدرجة ولا بطاقات الطالبات.</span>
+  dtInitSections();
+  const multi = DT.sections.length > 1;
+  const head = multi ? `<div class="mapmode">
+      <span class="hint" style="margin:0">عُثر في الملف على
+        ${arabicDigits(DT.sections.length)} مواد. علّمي ما تريدين تحليله — ويمكن اختيار
+        أكثر من مادة — واختاري لكل مادة ورقتها في ملف الوزارة.</span>
     </div>` : '';
 
-  $('dt_map').innerHTML = picker
-    + `<div class="mapsec">
-        <input type="text" data-sec="${DT.pick}" value="${esc(sec.name)}">
+  $('dt_map').innerHTML = head + DT.sections.map((sec, si) => {
+    const qs = DT.questions.map((q, i) => ({q, i})).filter(x => x.q.section === si);
+    const on = sec.on !== false;
+    return `<div class="mapsec${on ? '' : ' off'}">
+        ${multi ? `<label class="tick"><input type="checkbox" data-on="${si}" ${on ? 'checked' : ''}></label>` : ''}
+        <input type="text" data-sec="${si}" value="${esc(sec.name)}">
         <span>${arabicDigits(qs.length)} أسئلة · ${fmt(qs.reduce((a, x) => a + x.q.max, 0))} درجة</span>
-      </div>`
-    + qs.map(({q, i}) => `<div class="maprow">
+        ${on ? `<span class="sheetpick">ورقة الوزارة:
+          <select data-sheet="${si}">
+            ${MOE_SHEETS.map(x => `<option value="${x}" ${sec.sheet === x ? 'selected' : ''}>${x}</option>`).join('')}
+            <option value="-" ${sec.sheet === '-' ? 'selected' : ''}>لا تُكتب</option>
+          </select></span>` : ''}
+      </div>
+      ${qs.map(({q, i}) => `<div class="maprow${on ? '' : ' off'}">
         <div class="qn">س${arabicDigits(q.num)}
           <span class="tag ${q.official ? 'ok' : 'guess'}">${q.official ? 'رسمي' : 'مقترح'}</span></div>
         <div class="qt" title="${esc(q.text)}">${esc(q.text)}</div>
-        <input type="text" data-q="${i}" value="${esc(q.label)}" placeholder="المؤشر المختصر">
-        <details class="official">
+        <input type="text" data-q="${i}" value="${esc(q.label)}" placeholder="المؤشر المختصر"
+               ${on ? '' : 'disabled'}>
+        ${on ? `<details class="official">
           <summary>المؤشر الرسمي وناتج التعلم والمجال — يُكتبون في ملف الوزارة</summary>
           <div class="fields">
             <div><label>المؤشر (كما في نموذج الإجابة)</label>
@@ -2374,13 +2387,19 @@ function dtRenderMap(){
             <div><label>المجال الفرعي</label>
               <input type="text" data-dom="${i}" value="${esc(q.domain || '')}"></div>
           </div>
-        </details>
-      </div>`).join('');
+        </details>` : ''}
+      </div>`).join('')}`;
+  }).join('');
 
-  const pickEl = $('dt_subject');
-  if (pickEl) pickEl.addEventListener('change', () => { DT.pick = +pickEl.value; dtRenderMap(); });
   $('dt_map').querySelectorAll('[data-sec]').forEach(el =>
     el.addEventListener('input', () => { DT.sections[+el.dataset.sec].name = el.value; }));
+  $('dt_map').querySelectorAll('[data-on]').forEach(el =>
+    el.addEventListener('change', () => {
+      DT.sections[+el.dataset.on].on = el.checked;
+      dtRenderMap();
+    }));
+  $('dt_map').querySelectorAll('[data-sheet]').forEach(el =>
+    el.addEventListener('change', () => { DT.sections[+el.dataset.sheet].sheet = el.value; }));
   $('dt_map').querySelectorAll('[data-q]').forEach(el =>
     el.addEventListener('input', () => { DT.questions[+el.dataset.q].label = el.value; }));
   const bind = (attr, field) => $('dt_map').querySelectorAll(`[data-${attr}]`).forEach(el =>
@@ -2395,18 +2414,22 @@ $('dt_reset').onclick = () => {
 
 /* حساب التحليل كاملًا من المصفوفة الخام */
 function dtCompute(){
-  // التحليل لمادة واحدة: أسئلة المواد الأخرى لا تدخل الدرجة ولا النسب
-  const pick = DT.pick === undefined ? dtPickDefault() : DT.pick;
-  const sections = [DT.sections[pick] || {name: 'الرياضيات'}];
+  dtInitSections();
+  // المواد المعلَّمة وحدها تدخل الدرجة والنسب والبطاقات
+  const picked = DT.sections.map((sec, si) => ({sec, si})).filter(x => x.sec.on !== false);
+  const sections = picked.map(x => ({...x.sec}));
+  const secIndex = {};
+  picked.forEach((x, k) => { secIndex[x.si] = k; });
   const qs = DT.questions.map((q, i) => {
     const right = DT.students.reduce((a, st) => a + (st.scores[i] >= q.max ? 1 : 0), 0);
     const rate = DT.students.length ? round1(right / DT.students.length * 100) : 0;
-    return {...q, i, section: 0, subject: sections[0].name || '',
+    const si = secIndex[q.section];
+    return {...q, i, section: si, subject: si === undefined ? '' : sections[si].name || '',
             indicator: (q.indicator || '').trim(),
             label: (q.label || q.short).trim() || q.short,
             right, rate,
             status: rate < DT_WEAK ? 'يحتاج معالجة' : rate < 80 ? 'يحتاج متابعة' : 'متقَن'};
-  }).filter(q => q.i !== undefined && DT.questions[q.i].section === pick);
+  }).filter(q => q.section !== undefined);
   const max_total = round1(qs.reduce((a, q) => a + q.max, 0));
   const thr = ['t_excellent','t_vgood','t_good','t_pass'].map(k => parseFloat($(k).value));
   const students = DT.students.map(st => {
@@ -2472,6 +2495,7 @@ function barCls(rate){ return rate < DT_WEAK ? 'bar c' : rate < 80 ? 'bar w' : '
 
 function dtRender(){
   const V = DTVIEW, o = V.overall;
+  const multi = V.sections.length > 1;
   $('dt_cards').innerHTML = `
     <div class="card"><b>${arabicDigits(o.count)}</b><span>طالبة</span></div>
     <div class="card"><b>${fmt(o.avg)} / ${fmt(V.max_total)}</b><span>متوسط الدرجة</span></div>
@@ -2501,16 +2525,34 @@ function dtRender(){
   let html = `<div class="clsblock"><h3>تحليل الأسئلة
       <span class="cnt">${arabicDigits(V.questions.length)}</span></h3>
     <p class="why">مرتبة من الأضعف إتقانًا. ما دون ${arabicDigits(DT_WEAK)}٪ يحتاج معالجة.</p>
-    <table class="plain"><thead><tr><th>السؤال</th><th>المؤشر</th>
-      <th>عدد المتقنات</th><th>نسبة الإتقان</th><th></th><th>الحالة</th></tr></thead><tbody>
+    <table class="plain"><thead><tr>${multi ? '<th>المادة</th>' : ''}<th>السؤال</th>
+      <th>المؤشر</th><th>عدد المتقنات</th><th>نسبة الإتقان</th><th></th>
+      <th>الحالة</th></tr></thead><tbody>
     ${[...V.questions].sort((a, b) => a.rate - b.rate).map(q => `<tr>
-      <td>س${arabicDigits(q.num)}</td>
+      ${multi ? `<td>${esc(q.subject)}</td>` : ''}<td>س${arabicDigits(q.num)}</td>
       <td title="${esc(q.text)}">${esc(q.label)}</td>
       <td>${arabicDigits(q.right)} من ${arabicDigits(V.overall.count)}</td>
       <td><b>${fmt(q.rate)}٪</b></td>
       <td style="width:110px"><span class="${barCls(q.rate)}"><i style="width:${q.rate}%"></i></span></td>
       <td class="why">${esc(q.status)}</td></tr>`).join('')}
     </tbody></table></div>`;
+
+  if (multi){
+    html += `<div class="clsblock"><h3>أداء المواد</h3>
+      <table class="plain"><thead><tr><th>المادة</th><th>عدد الأسئلة</th><th>الدرجة القصوى</th>
+        <th>متوسط إتقان الصف</th><th>أقوى مؤشر</th><th>أضعف مؤشر</th></tr></thead><tbody>
+      ${V.sections.map((sec, si) => {
+        const qs = V.questions.filter(q => q.section === si);
+        if (!qs.length) return '';
+        const avg = round1(qs.reduce((a, q) => a + q.rate, 0) / qs.length);
+        const hi = qs.reduce((a, b) => a.rate >= b.rate ? a : b);
+        const lo = qs.reduce((a, b) => a.rate <= b.rate ? a : b);
+        return `<tr><td><b>${esc(sec.name)}</b></td><td>${arabicDigits(qs.length)}</td>
+          <td>${fmt(qs.reduce((a, q) => a + q.max, 0))}</td><td><b>${fmt(avg)}٪</b></td>
+          <td>${esc(hi.label)} (${fmt(hi.rate)}٪)</td>
+          <td>${esc(lo.label)} (${fmt(lo.rate)}٪)</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  }
 
   if (V.classes.length > 1){
     html += `<div class="clsblock"><h3>ملخص الفصول</h3>

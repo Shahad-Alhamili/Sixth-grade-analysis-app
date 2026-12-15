@@ -706,6 +706,47 @@ OFFICIAL_BANKS = {
          "indicator": "يحدد القيم المتطرفة لمجموعة من البيانات، ويصف أثرها على المتوسط "
                       "الحسابي"},
     ],
+    "arabic6-deep1": [
+        {"match": "الحارسان", "label": "توظيف المفردات ومرادفاتها",
+         "domain": "اكتساب المفردات وتوظيف الدلالات اللفظية",
+         "outcome": "استنتاج مرادفات المفردات الواردة في النص المقروء ومعانيها، وتمييز "
+                    "المفردات المتشابهة في المعنى وتصنيفها والتمثيل لها، واستخدامها "
+                    "ومرادفاتها وأضدادها في جمل مفيدة",
+         "indicator": "يستخدم المفردات ومرادفاتها وأضدادها في جمل مفيدة وسياقات قرائية "
+                      "مختلفة"},
+        {"match": "بقدر الحاجة", "label": "معاني المفردات في السياق",
+         "domain": "اكتساب المفردات وتوظيف الدلالات اللفظية",
+         "outcome": "استنتاج مرادفات المفردات الواردة في النص المقروء ومعانيها، وتمييز "
+                    "المفردات المتشابهة في المعنى وتصنيفها والتمثيل لها، واستخدامها "
+                    "ومرادفاتها وأضدادها في جمل مفيدة",
+         "indicator": "يستنتج مرادفات المفردات الواردة في النص المقروء، ويوضح معاني "
+                      "مفردات تغيرت دلالاتها بتغير السياق"},
+        {"match": "الدلالي", "label": "الحقل الدلالي: المترادفات والأضداد",
+         "domain": "اكتساب المفردات وتوظيف الدلالات اللفظية",
+         "outcome": "استنتاج مرادفات المفردات الواردة في النص المقروء ومعانيها، وتمييز "
+                    "المفردات المتشابهة في المعنى وتصنيفها والتمثيل لها، واستخدامها "
+                    "ومرادفاتها وأضدادها في جمل مفيدة",
+         "indicator": "يصنف المترادفات والأضداد للمفردات المتشابهة في المعنى حسب معانيها "
+                      "في النص المقروء"},
+        {"match": "حقيقة", "label": "استخراج الحقائق من النص",
+         "domain": "الفهم القرائي",
+         "outcome": "تمييز الأفكار الرئيسة والفرعية للنص المقروء واستخراج المعلومات "
+                    "الواردة فيه، وتفسيرها، وتحليلها، وتحديد نوع النص وغرضه وموضوعه",
+         "indicator": "يستخرج المعلومات والحقائق المباشرة الواردة في النص، ويميز نوع "
+                      "النص، ويحدد غرضه وموضوعه"},
+        {"match": "مراحل عمل الفريق", "label": "ترتيب الأحداث وتسلسلها",
+         "domain": "الفهم القرائي",
+         "outcome": "تمييز الأفكار الرئيسة والفرعية للنص المقروء واستخراج المعلومات "
+                    "الواردة فيه، وتفسيرها، وتحليلها، وتحديد نوع النص وغرضه وموضوعه",
+         "indicator": "يصف الشخصيات والأحداث الواردة في النص المقروء، ويميز العلاقات بين "
+                      "الشخصيات، ويرتب الأحداث"},
+        {"match": "الفرق بين التسجيل", "label": "المقارنة واستخلاص الفروق",
+         "domain": "الفهم القرائي",
+         "outcome": "تمييز الأفكار الرئيسة والفرعية للنص المقروء واستخراج المعلومات "
+                    "الواردة فيه، وتفسيرها، وتحليلها، وتحديد نوع النص وغرضه وموضوعه",
+         "indicator": "يقارن بين مفهومين أو أكثر في النص المقروء، ويستنتج أوجه التشابه "
+                      "والاختلاف بينهما"},
+    ],
 }
 
 
@@ -1043,36 +1084,61 @@ def split_class(raw):
     return "", parts[-1] if parts else text
 
 
+MOE_SUBJECT_SHEETS = {
+    "الرياضيات": ("مؤشرات_الرياضيات", "درجات_الرياضيات"),
+    "القراءة": ("مؤشرات_القراءة", "درجات_القراءة"),
+    "العلوم": ("مؤشرات_العلوم", "درجات_العلوم"),
+}
+
+
 @app.route("/moe_export", methods=["POST"])
 def moe_export():
-    """تعبئة قالب «ملف تحليل المؤشرات» بالمؤشرات ودرجات الطالبات وإرجاعه."""
+    """تعبئة قالب «ملف تحليل المؤشرات» بمواد التحليل المختارة وإرجاعه."""
     payload = request.get_json(silent=True) or {}
     students = payload.get("students") or []
     questions = payload.get("questions") or []
+    sections = payload.get("sections") or []
     if not students or not questions:
         return jsonify(error="لا توجد بيانات للتصدير."), 400
     if not os.path.exists(MOE_TEMPLATE):
         return jsonify(error="قالب ملف الوزارة غير موجود في مجلد static."), 400
-    if len(questions) > MOE_IND_LAST - MOE_IND_FIRST + 1:
-        return jsonify(error=f"القالب يتسع لـ{MOE_IND_LAST - MOE_IND_FIRST + 1} سؤالًا، "
-                             f"والتحليل فيه {len(questions)}."), 400
-    if len(students) > MOE_STU_LAST - MOE_STU_FIRST + 1:
-        return jsonify(error=f"القالب يتسع لـ{MOE_STU_LAST - MOE_STU_FIRST + 1} طالبة، "
-                             f"والملف فيه {len(students)}."), 400
+
+    # كل مادة تُكتب في زوج أوراقها. مادة بلا ورقة مطابقة تُترك وتُذكر للمعلمة.
+    plan, skipped = {}, []
+    for si, sec in enumerate(sections):
+        sheet = (sec.get("sheet") or "").strip()
+        if sheet not in MOE_SUBJECT_SHEETS:
+            if sheet != "-":
+                skipped.append(sec.get("name") or f"مادة {si + 1}")
+            continue
+        rows = [q for q in questions if q.get("section") == si]
+        if rows:
+            plan[sheet] = rows
+    if not plan:
+        return jsonify(error="لم تُحدَّد ورقة في ملف الوزارة لأي مادة. اختاري لكل مادة "
+                             "ورقتها: الرياضيات أو القراءة أو العلوم."), 400
+
+    cap_q = MOE_IND_LAST - MOE_IND_FIRST + 1
+    cap_s = MOE_STU_LAST - MOE_STU_FIRST + 1
+    for sheet, rows in plan.items():
+        if len(rows) > cap_q:
+            return jsonify(error=f"ورقة {sheet} تتسع لـ{cap_q} سؤالًا، والمادة فيها "
+                                 f"{len(rows)}."), 400
+    if len(students) > cap_s:
+        return jsonify(error=f"القالب يتسع لـ{cap_s} طالبة، والملف فيه "
+                             f"{len(students)}."), 400
 
     meta = payload.get("meta") or {}
     wb = load_workbook(MOE_TEMPLATE)   # بلا data_only حتى تبقى الصيغ كما هي
 
-    # البيانات العامة
     gen = wb["البيانات العامة"]
     for cell, value in (("C9", meta.get("school")), ("C14", meta.get("principal")),
                         ("C15", meta.get("teacher")), ("C20", meta.get("exam")),
-                        ("C5", meta.get("year")), ("C6", meta.get("term")),
-                        ("C16", meta.get("date"))):
+                        ("C6", meta.get("term")), ("C16", meta.get("date"))):
         if value:
             gen[cell] = value
 
-    # الصفوف والفصول: تُكتب الفصول الواردة فعلًا في ملف الدرجات
+    # الصفوف والفصول تُستخرج من بيانات الطالبات
     pairs, seen = [], set()
     for st in students:
         grade, section = split_class(st.get("class", ""))
@@ -1080,77 +1146,69 @@ def moe_export():
         if key not in seen and (grade or section):
             seen.add(key)
             pairs.append(key)
+    subject_cell = ("جميع المواد (الرياضيات، القراءة، العلوم)" if len(plan) > 1
+                    else next(iter(plan)))
     rooms = wb["الصفوف والمواد"]
     for i in range(MOE_CLASS_FIRST, MOE_CLASS_LAST + 1):
-        rooms.cell(i, 2).value = None
-        rooms.cell(i, 3).value = None
-        rooms.cell(i, 6).value = None
-        rooms.cell(i, 7).value = None
+        for col in (2, 3, 6, 7):
+            rooms.cell(i, col).value = None
     for i, (grade, section) in enumerate(pairs):
         row = MOE_CLASS_FIRST + i
         rooms.cell(row, 2).value = grade or None
         rooms.cell(row, 3).value = section or None
-        rooms.cell(row, 6).value = "الرياضيات"
+        rooms.cell(row, 6).value = subject_cell
     grades_used = {g for g, _ in pairs if g}
     if len(grades_used) == 1:
         gen["C12"] = MOE_GRADES.get(next(iter(grades_used)), gen["C12"].value)
 
-    # جدول المؤشرات
-    ind = wb["مؤشرات_الرياضيات"]
-    for row in range(MOE_IND_FIRST, MOE_IND_LAST + 1):
-        for col in (3, 4, 5, 8):
-            ind.cell(row, col).value = None
-        ind.cell(row, 6).value = 1
-    for i, q in enumerate(questions):
-        row = MOE_IND_FIRST + i
-        ind.cell(row, 2).value = f"س{i + 1}"
-        ind.cell(row, 3).value = q.get("indicator") or q.get("label") or q.get("short")
-        ind.cell(row, 4).value = q.get("outcome") or ""
-        ind.cell(row, 5).value = q.get("domain") or ""
-        ind.cell(row, 6).value = q.get("max") or 1
-        if not q.get("official"):
-            ind.cell(row, 8).value = "مؤشر مقترح — يُراجع"
-
-    # جدول الدرجات
-    sheet = wb["درجات_الرياضيات"]
-    for row in range(MOE_STU_FIRST, MOE_STU_LAST + 1):
-        for col in list(range(1, 7)) + list(range(MOE_SCORE_FIRST_COL,
-                                                  MOE_SCORE_FIRST_COL + 40)):
-            sheet.cell(row, col).value = None
-    for i, st in enumerate(students):
-        row = MOE_STU_FIRST + i
-        grade, section = split_class(st.get("class", ""))
-        sheet.cell(row, 1).value = i + 1
-        sheet.cell(row, 3).value = st.get("name")
-        sheet.cell(row, 4).value = grade or None
-        sheet.cell(row, 5).value = section or None
-        sheet.cell(row, 6).value = "حاضر"
-        scores = st.get("scores") or []
-        for j, q in enumerate(questions):
-            k = q.get("i")
-            value = scores[k] if k is not None and k < len(scores) else None
-            sheet.cell(row, MOE_SCORE_FIRST_COL + j).value = value
-
-    # القالب يأتي ببيانات تجريبية للمواد الثلاث. تُمسح مواد غير المادة المحلَّلة
-    # وإلا ظهرت مؤشراتها التجريبية في خطة العلاج وملخص المدرسة بنسبة إتقان صفر.
-    for ind_sheet, grade_sheet in (("مؤشرات_القراءة", "درجات_القراءة"),
-                                   ("مؤشرات_العلوم", "درجات_العلوم")):
-        other = wb[ind_sheet]
+    for subject, (ind_name, grade_name) in MOE_SUBJECT_SHEETS.items():
+        ind = wb[ind_name]
+        marks = wb[grade_name]
+        # يُمسح ما في القالب من بيانات تجريبية، ثم تُكتب مادة التحليل إن وُجدت
         for row in range(MOE_IND_FIRST, MOE_IND_LAST + 1):
             for col in (3, 4, 5, 8):
-                other.cell(row, col).value = None
-        marks = wb[grade_sheet]
+                ind.cell(row, col).value = None
         for row in range(MOE_STU_FIRST, MOE_STU_LAST + 1):
             for col in list(range(1, 7)) + list(range(MOE_SCORE_FIRST_COL,
                                                       MOE_SCORE_FIRST_COL + 40)):
                 marks.cell(row, col).value = None
 
+        rows = plan.get(subject)
+        if not rows:
+            continue
+        for i, q in enumerate(rows):
+            row = MOE_IND_FIRST + i
+            ind.cell(row, 2).value = f"س{i + 1}"
+            ind.cell(row, 3).value = q.get("indicator") or q.get("label") or q.get("short")
+            ind.cell(row, 4).value = q.get("outcome") or ""
+            ind.cell(row, 5).value = q.get("domain") or ""
+            ind.cell(row, 6).value = q.get("max") or 1
+            if not q.get("official"):
+                ind.cell(row, 8).value = "مؤشر مقترح — يُراجع"
+        for i, st in enumerate(students):
+            row = MOE_STU_FIRST + i
+            grade, section = split_class(st.get("class", ""))
+            marks.cell(row, 1).value = i + 1
+            marks.cell(row, 3).value = st.get("name")
+            marks.cell(row, 4).value = grade or None
+            marks.cell(row, 5).value = section or None
+            marks.cell(row, 6).value = "حاضر"
+            scores = st.get("scores") or []
+            for j, q in enumerate(rows):
+                k = q.get("i")
+                marks.cell(row, MOE_SCORE_FIRST_COL + j).value = (
+                    scores[k] if k is not None and k < len(scores) else None)
+
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
-    return send_file(buf, as_attachment=True,
-                     download_name="ملف_تحليل_المؤشرات_معبأ.xlsx",
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response = send_file(buf, as_attachment=True,
+                         download_name="ملف_تحليل_المؤشرات_معبأ.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument."
+                                  "spreadsheetml.sheet")
+    if skipped:
+        response.headers["X-Skipped-Subjects"] = ", ".join(skipped)
+    return response
 
 
 @app.route("/health")
