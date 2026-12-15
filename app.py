@@ -853,14 +853,18 @@ def detail_export():
     ws.title = "بطاقات الطالبات"
     sec_names = [s.get("name", f"مادة {i+1}") for i, s in enumerate(sections)]
     headers = ["م", "اسم الطالبة", "الفصل", "الدرجة", "النسبة ٪", "التقدير"]
-    headers += [f"{n} ٪" for n in sec_names]
+    # عمود نسبة المادة يكرر عمود النسبة حين يكون التحليل لمادة واحدة
+    per_subject = len(sec_names) > 1
+    if per_subject:
+        headers += [f"{n} ٪" for n in sec_names]
     headers += ["نقاط القوة", "نقاط الضعف"]
     rows = []
     for i, st in enumerate(students, 1):
         row = [i, st["name"], st.get("class", ""), st.get("total"),
                st.get("pct"), st.get("level")]
-        row += [(st.get("section_pct") or {}).get(str(k), (st.get("section_pct") or {}).get(k))
-                for k in range(len(sec_names))]
+        if per_subject:
+            row += [(st.get("section_pct") or {}).get(str(k), (st.get("section_pct") or {}).get(k))
+                    for k in range(len(sec_names))]
         row += ["، ".join(st.get("strong") or []), "، ".join(st.get("weak") or [])]
         rows.append(row)
     style_sheet(ws, headers, rows)
