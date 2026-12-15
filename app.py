@@ -413,6 +413,8 @@ def style_sheet(ws, headers, rows):
     center = Alignment(horizontal="center", vertical="center")
 
     ws.sheet_view.rightToLeft = True
+    # شبكة أمان: صف أطول من العناوين كان يكتب قيمًا بلا رأس فتبدو الأعمدة منزاحة
+    rows = [list(r)[:len(headers)] + [None] * max(0, len(headers) - len(r)) for r in rows]
     ws.append(headers)
     for cell in ws[1]:
         cell.fill, cell.font, cell.alignment, cell.border = head_fill, head_font, center, border
@@ -888,13 +890,22 @@ def detail_export():
                      for i, p in enumerate(plan, 1)])
 
     ws5 = wb.create_sheet("مصفوفة الإجابات")
+    # تُقرأ الدرجة بفهرس السؤال، لأن scores تضم أسئلة الملف كلها بينما questions
+    # تقتصر على المادة المحلَّلة؛ النسخ بالترتيب كان يُدخل أسئلة مواد أخرى.
+    def mark(st, q):
+        scores = st.get("scores") or []
+        i = q.get("i")
+        if i is None or i >= len(scores):
+            return ""
+        return "✓" if scores[i] >= (q.get("max") or 1) else "✗"
+
     style_sheet(ws5,
                 ["اسم الطالبة", "الفصل"]
                 + [f"س{q.get('num')} - {q.get('indicator') or q.get('short', '')}"[:60]
                    for q in questions]
                 + ["المجموع"],
                 [[st["name"], st.get("class", "")]
-                 + ["✓" if v else "✗" for v in st.get("scores", [])]
+                 + [mark(st, q) for q in questions]
                  + [st.get("total")] for st in students])
 
     buf = io.BytesIO()
