@@ -24,7 +24,7 @@ from collections import deque
 
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_file
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -647,6 +647,78 @@ INDICATOR_HINTS = [
 ]
 
 
+# المؤشرات الرسمية لاختبار «القياس المعمق الأول» — رياضيات الصف السادس، كما وردت
+# في نموذج الإجابة المعتمد. تُطابَق بعبارة مميزة من نص السؤال، وتعبّأ منها أعمدة
+# «المؤشر» و«ناتج التعلم» و«المجال الفرعي» في ملف الوزارة.
+# label: صيغة مختصرة تُعرض في بطاقات الطالبات وخطة العلاج، لأن نص المؤشر الرسمي
+# أطول من أن يُقرأ في بطاقة.
+OFFICIAL_BANKS = {
+    "math6-deep1": [
+        {"match": "منزلة الآلاف", "label": "القيمة المنزلية والتقريب",
+         "domain": "الأعداد والعمليات عليها",
+         "outcome": "(6-4-1-1-1) فهم القيمة المنزلية للأعداد ضمن 12 منزلة وتمثيلها "
+                    "وقراءتها وكتابتها والمقارنة بينها وترتيبها وتقريبها",
+         "indicator": "يحدد القيمة المنزلية للأرقام في الأعداد ضمن 12 منزلة، ويمثلها "
+                      "على خط الأعداد، ويقربها إلى أقرب منزلة معطاة"},
+        {"match": "قيمة العبارة", "label": "تعويض قيمة في عبارة جبرية",
+         "domain": "الجبر والتحليل",
+         "outcome": "(6-4-2-2-1) تمييز العبارات الجبرية وحل المعادلة الخطية البسيطة، "
+                    "وكتابتها وإيجاد قيمها، وحل مسائل رياضية عليها تتضمن تطبيقات حياتية",
+         "indicator": "يميز العبارة الجبرية، ويكتبها مستخدمًا الأقواس، ويوجد قيمتها "
+                      "باستخدام ترتيب العمليات"},
+        {"match": "يوزعها", "label": "القاسم المشترك الأكبر",
+         "domain": "الأعداد والعمليات عليها",
+         "outcome": "(6-4-1-2-2) تمييز عوامل عدد ومضاعفاته، وتمثيلها، وإيجادها، وحل "
+                    "مسائل رياضية عليها تتضمن تطبيقات حياتية",
+         "indicator": "يحلل عددًا إلى عوامله الأولية، ويستخدم التحليل إلى عوامل ليوجد "
+                      "القاسم المشترك الأكبر، والمضاعف المشترك الأصغر لعددين أو أكثر"},
+        {"match": "أشواط", "label": "الأنماط العددية المتنامية",
+         "domain": "الجبر والتحليل",
+         "outcome": "(6-4-2-1-1) تمييز الأنماط العددية والهندسية المتنامية وتكوينها "
+                    "وتعميمها، واستكشاف العلاقات من جداول البيانات، وحل مسائل رياضية "
+                    "عليها تتضمن تطبيقات حياتية",
+         "indicator": "يميز الأنماط العددية المتنامية (تتضمن قاعدتها عمليتين حسابيتين "
+                      "على الأكثر)، ويعبر عنها، ويوسعها، ويكمل العناصر المفقودة فيها، "
+                      "ويكونها، ويعممها"},
+        {"match": "دقيقة في القراءة", "label": "التحويل بين وحدات الزمن",
+         "domain": "الهندسة والقياس",
+         "outcome": "(6-4-3-3-1) تمييز العلاقات بين وحدات الطول والكتلة والسعة والزمن، "
+                    "واستخدامها والتحويل بينها",
+         "indicator": "يميز العلاقات بين وحدات الزمن: (الدقيقة، الثانية)، (الساعة، "
+                      "الدقيقة)، (اليوم، الساعة)، (الأسبوع، اليوم)، (السنة، الشهر)، "
+                      "ويستخدمها في التحويل بينها"},
+        {"match": "حوض أسماك", "label": "حجم المنشور الرباعي القائم",
+         "domain": "الهندسة والقياس",
+         "outcome": "(6-4-3-3-3) فهم الحجم والمساحة السطحية ووحدات قياسها، وتمييز "
+                    "صيغتيهما للمنشور الرباعي القائم واستخدامها في إيجادهما، وحل مسائل "
+                    "رياضية عليهما تتضمن تطبيقات حياتية",
+         "indicator": "يميز صيغة حجم المنشور الرباعي القائم، ويستخدمها في حساب حجمه"},
+        {"match": "التمثيل بالنقاط", "label": "قراءة التمثيل بالنقاط",
+         "domain": "الإحصاء والاحتمالات",
+         "outcome": "(6-4-4-1-1) جمع بيانات كمية ونوعية واقعية وتنظيمها، وتمثيلها، "
+                    "وقراءتها، وتفسيرها",
+         "indicator": "يقرأ البيانات الممثلة بالنقاط، والخطوط البيانية، والأعمدة "
+                      "البيانية، والقطاعات الدائرية، ويفسرها"},
+        {"match": "طالب خامس", "label": "القيم المتطرفة وأثرها في المتوسط",
+         "domain": "الإحصاء والاحتمالات",
+         "outcome": "(6-4-4-2-1) فهم مقاييس النزعة المركزية والمدى والتمييز بينها، "
+                    "وإيجادها، وتفسيرها",
+         "indicator": "يحدد القيم المتطرفة لمجموعة من البيانات، ويصف أثرها على المتوسط "
+                      "الحسابي"},
+    ],
+}
+
+
+def official_entry(text):
+    """البحث عن مؤشر رسمي يطابق السؤال بعبارة مميزة من نصه."""
+    flat = normalize(question_text(text))
+    for bank in OFFICIAL_BANKS.values():
+        for entry in bank:
+            if normalize(entry["match"]) in flat:
+                return entry
+    return None
+
+
 def guess_indicator(text, subject=None, limit=38):
     """
     عبارة قصيرة تصف المهارة التي يقيسها السؤال. تُجرَّب مؤشرات المادة المرجّحة
@@ -787,7 +859,19 @@ def detail():
                              "max": round(sum(q["max"] for q in group), 2)})
         for q in group:
             q["section"] = si
-            q["indicator"] = guess_indicator(q["text"], label)
+            official = official_entry(q["text"])
+            if official:
+                q["label"] = official["label"]
+                q["indicator"] = official["indicator"]
+                q["outcome"] = official["outcome"]
+                q["domain"] = official["domain"]
+                q["official"] = True
+            else:
+                q["label"] = guess_indicator(q["text"], label)
+                q["indicator"] = q["label"]
+                q["outcome"] = ""
+                q["domain"] = ""
+                q["official"] = False
 
     students, skipped, seen = [], [], {}
     for r in range(len(body)):
@@ -824,7 +908,9 @@ def detail():
 
     return jsonify({
         "questions": [{"num": q["num"], "section": q["section"], "text": q["text"],
-                       "short": q["short"], "indicator": q["indicator"], "max": q["max"]}
+                       "short": q["short"], "label": q["label"],
+                       "indicator": q["indicator"], "outcome": q["outcome"],
+                       "domain": q["domain"], "official": q["official"], "max": q["max"]}
                       for q in questions],
         "sections": section_meta,
         "students": kept,
@@ -916,6 +1002,154 @@ def detail_export():
     wb.save(buf)
     buf.seek(0)
     return send_file(buf, as_attachment=True, download_name="التحليل_التفصيلي.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+# ---------------------------------------------------------------------------
+# تعبئة ملف الوزارة (تحليل المؤشرات) من نتيجة التحليل التفصيلي
+# ---------------------------------------------------------------------------
+MOE_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "static", "moe-template.xlsx")
+# مواضع الإدخال في القالب. ما عداها صيغ يعيد Excel حسابها عند الفتح.
+MOE_IND_FIRST, MOE_IND_LAST = 9, 48      # صفوف جدول المؤشرات
+MOE_STU_FIRST, MOE_STU_LAST = 12, 311    # صفوف جدول الدرجات
+MOE_SCORE_FIRST_COL = 7                  # العمود G: درجة السؤال الأول
+MOE_CLASS_FIRST, MOE_CLASS_LAST = 9, 73  # صفوف جدول الصفوف والفصول
+# القيم المسموح بها في قائمة «الصفوف المستهدفة» داخل القالب
+MOE_GRADES = {
+    "الصف الثالث": "الصف الثالث الابتدائي",
+    "الصف السادس": "الصف السادس الابتدائي",
+    "الصف الثالث المتوسط": "الصف الثالث المتوسط",
+}
+GRADE_WORDS = [("سادس", "الصف السادس"), ("ثالث متوسط", "الصف الثالث المتوسط"),
+               ("ثالث", "الصف الثالث")]
+
+
+def split_class(raw):
+    """
+    فصل «سادس أ» إلى (الصف السادس، أ) بما يوافق قوائم القالب.
+    ما لا يُعرف صفه يُترك صفه فارغًا وتوضع القيمة كاملة في الشعبة.
+    """
+    text = re.sub(r"\s+", " ", str(raw or "")).strip()
+    if not text:
+        return "", ""
+    flat = normalize(text)
+    for word, grade in GRADE_WORDS:
+        if normalize(word) in flat:
+            rest = re.sub(r"(الصف|صف)?\s*" + word.split()[0] + r"\w*\s*", "", text, count=1).strip()
+            rest = rest.strip("/-— ").strip()
+            return grade, rest
+    parts = text.split()
+    return "", parts[-1] if parts else text
+
+
+@app.route("/moe_export", methods=["POST"])
+def moe_export():
+    """تعبئة قالب «ملف تحليل المؤشرات» بالمؤشرات ودرجات الطالبات وإرجاعه."""
+    payload = request.get_json(silent=True) or {}
+    students = payload.get("students") or []
+    questions = payload.get("questions") or []
+    if not students or not questions:
+        return jsonify(error="لا توجد بيانات للتصدير."), 400
+    if not os.path.exists(MOE_TEMPLATE):
+        return jsonify(error="قالب ملف الوزارة غير موجود في مجلد static."), 400
+    if len(questions) > MOE_IND_LAST - MOE_IND_FIRST + 1:
+        return jsonify(error=f"القالب يتسع لـ{MOE_IND_LAST - MOE_IND_FIRST + 1} سؤالًا، "
+                             f"والتحليل فيه {len(questions)}."), 400
+    if len(students) > MOE_STU_LAST - MOE_STU_FIRST + 1:
+        return jsonify(error=f"القالب يتسع لـ{MOE_STU_LAST - MOE_STU_FIRST + 1} طالبة، "
+                             f"والملف فيه {len(students)}."), 400
+
+    meta = payload.get("meta") or {}
+    wb = load_workbook(MOE_TEMPLATE)   # بلا data_only حتى تبقى الصيغ كما هي
+
+    # البيانات العامة
+    gen = wb["البيانات العامة"]
+    for cell, value in (("C9", meta.get("school")), ("C14", meta.get("principal")),
+                        ("C15", meta.get("teacher")), ("C20", meta.get("exam")),
+                        ("C5", meta.get("year")), ("C6", meta.get("term")),
+                        ("C16", meta.get("date"))):
+        if value:
+            gen[cell] = value
+
+    # الصفوف والفصول: تُكتب الفصول الواردة فعلًا في ملف الدرجات
+    pairs, seen = [], set()
+    for st in students:
+        grade, section = split_class(st.get("class", ""))
+        key = (grade, section)
+        if key not in seen and (grade or section):
+            seen.add(key)
+            pairs.append(key)
+    rooms = wb["الصفوف والمواد"]
+    for i in range(MOE_CLASS_FIRST, MOE_CLASS_LAST + 1):
+        rooms.cell(i, 2).value = None
+        rooms.cell(i, 3).value = None
+        rooms.cell(i, 6).value = None
+        rooms.cell(i, 7).value = None
+    for i, (grade, section) in enumerate(pairs):
+        row = MOE_CLASS_FIRST + i
+        rooms.cell(row, 2).value = grade or None
+        rooms.cell(row, 3).value = section or None
+        rooms.cell(row, 6).value = "الرياضيات"
+    grades_used = {g for g, _ in pairs if g}
+    if len(grades_used) == 1:
+        gen["C12"] = MOE_GRADES.get(next(iter(grades_used)), gen["C12"].value)
+
+    # جدول المؤشرات
+    ind = wb["مؤشرات_الرياضيات"]
+    for row in range(MOE_IND_FIRST, MOE_IND_LAST + 1):
+        for col in (3, 4, 5, 8):
+            ind.cell(row, col).value = None
+        ind.cell(row, 6).value = 1
+    for i, q in enumerate(questions):
+        row = MOE_IND_FIRST + i
+        ind.cell(row, 2).value = f"س{i + 1}"
+        ind.cell(row, 3).value = q.get("indicator") or q.get("label") or q.get("short")
+        ind.cell(row, 4).value = q.get("outcome") or ""
+        ind.cell(row, 5).value = q.get("domain") or ""
+        ind.cell(row, 6).value = q.get("max") or 1
+        if not q.get("official"):
+            ind.cell(row, 8).value = "مؤشر مقترح — يُراجع"
+
+    # جدول الدرجات
+    sheet = wb["درجات_الرياضيات"]
+    for row in range(MOE_STU_FIRST, MOE_STU_LAST + 1):
+        for col in list(range(1, 7)) + list(range(MOE_SCORE_FIRST_COL,
+                                                  MOE_SCORE_FIRST_COL + 40)):
+            sheet.cell(row, col).value = None
+    for i, st in enumerate(students):
+        row = MOE_STU_FIRST + i
+        grade, section = split_class(st.get("class", ""))
+        sheet.cell(row, 1).value = i + 1
+        sheet.cell(row, 3).value = st.get("name")
+        sheet.cell(row, 4).value = grade or None
+        sheet.cell(row, 5).value = section or None
+        sheet.cell(row, 6).value = "حاضر"
+        scores = st.get("scores") or []
+        for j, q in enumerate(questions):
+            k = q.get("i")
+            value = scores[k] if k is not None and k < len(scores) else None
+            sheet.cell(row, MOE_SCORE_FIRST_COL + j).value = value
+
+    # القالب يأتي ببيانات تجريبية للمواد الثلاث. تُمسح مواد غير المادة المحلَّلة
+    # وإلا ظهرت مؤشراتها التجريبية في خطة العلاج وملخص المدرسة بنسبة إتقان صفر.
+    for ind_sheet, grade_sheet in (("مؤشرات_القراءة", "درجات_القراءة"),
+                                   ("مؤشرات_العلوم", "درجات_العلوم")):
+        other = wb[ind_sheet]
+        for row in range(MOE_IND_FIRST, MOE_IND_LAST + 1):
+            for col in (3, 4, 5, 8):
+                other.cell(row, col).value = None
+        marks = wb[grade_sheet]
+        for row in range(MOE_STU_FIRST, MOE_STU_LAST + 1):
+            for col in list(range(1, 7)) + list(range(MOE_SCORE_FIRST_COL,
+                                                      MOE_SCORE_FIRST_COL + 40)):
+                marks.cell(row, col).value = None
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(buf, as_attachment=True,
+                     download_name="ملف_تحليل_المؤشرات_معبأ.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 

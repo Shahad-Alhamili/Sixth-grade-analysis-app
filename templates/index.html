@@ -272,6 +272,21 @@
                 color:var(--muted);cursor:pointer;user-select:none}
   .mapsec .tick input{width:16px;height:16px;accent-color:var(--teal);cursor:pointer}
   .maprow.off{opacity:.4}
+  .maprow .qn{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+  .tag{font-size:.64rem;font-weight:700;padding:1px 6px;border-radius:99px;white-space:nowrap}
+  .tag.ok{background:var(--teal-soft);color:var(--teal-deep)}
+  .tag.guess{background:#FDF0E2;color:#A1630F}
+  .official{grid-column:1/-1;margin:2px 0 6px}
+  .official summary{list-style:none;cursor:pointer;font-size:.76rem;color:var(--muted);
+                    font-weight:600;padding:3px 0}
+  .official summary::-webkit-details-marker{display:none}
+  .official summary::before{content:"▸ ";color:var(--teal)}
+  .official[open] summary::before{content:"▾ "}
+  .official .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+                    gap:10px;padding:6px 0 4px}
+  .official label{font-size:.72rem;margin-bottom:3px}
+  .official textarea{margin:0;font-size:.8rem;min-height:62px;line-height:1.6}
+  .official input{margin:0;font-size:.82rem}
   .mapsec:first-child{margin-top:4px}
   .mapsec input{margin:0;max-width:260px;font-weight:600}
   .mapsec span{font-size:.8rem;color:var(--muted)}
@@ -974,6 +989,7 @@
       <div class="cards" id="dt_cards"></div>
       <div class="cbox" style="margin-bottom:22px"><canvas id="dt_chart" height="120"></canvas></div>
       <div class="actions">
+        <button class="btn-primary" id="dt_moe">تعبئة ملف الوزارة</button>
         <button class="btn-ghost" id="dt_excel">تصدير Excel</button>
         <button class="btn-ghost" id="dt_print">طباعة التقرير</button>
         <button class="btn-ghost" id="dt_printCards">طباعة بطاقات الطالبات</button>
@@ -2289,7 +2305,11 @@ dtFileInput.onchange = async () => {
     const json = await res.json();
     if (!res.ok) return dtError(json.error || 'تعذّرت قراءة الملف.');
     DT = json;
-    DT.questions.forEach(q => { q.indicator = q.indicator || q.short; q.auto = q.indicator; });
+    DT.questions.forEach(q => {
+      q.label = q.label || q.indicator || q.short;
+      q.auto = {label: q.label, indicator: q.indicator || '', outcome: q.outcome || '',
+                domain: q.domain || ''};
+    });
     const notes = [];
     notes.push(`قُرئت ${arabicDigits(json.students.length)} طالبة و`
       + `${arabicDigits(json.questions.length)} سؤالًا في `
@@ -2340,9 +2360,21 @@ function dtRenderMap(){
         <span>${arabicDigits(qs.length)} أسئلة · ${fmt(qs.reduce((a, x) => a + x.q.max, 0))} درجة</span>
       </div>`
     + qs.map(({q, i}) => `<div class="maprow">
-        <div class="qn">س${arabicDigits(q.num)}</div>
+        <div class="qn">س${arabicDigits(q.num)}
+          <span class="tag ${q.official ? 'ok' : 'guess'}">${q.official ? 'رسمي' : 'مقترح'}</span></div>
         <div class="qt" title="${esc(q.text)}">${esc(q.text)}</div>
-        <input type="text" data-q="${i}" value="${esc(q.indicator)}" placeholder="المؤشر">
+        <input type="text" data-q="${i}" value="${esc(q.label)}" placeholder="المؤشر المختصر">
+        <details class="official">
+          <summary>المؤشر الرسمي وناتج التعلم والمجال — يُكتبون في ملف الوزارة</summary>
+          <div class="fields">
+            <div><label>المؤشر (كما في نموذج الإجابة)</label>
+              <textarea data-ind="${i}">${esc(q.indicator || '')}</textarea></div>
+            <div><label>ناتج التعلم</label>
+              <textarea data-out="${i}">${esc(q.outcome || '')}</textarea></div>
+            <div><label>المجال الفرعي</label>
+              <input type="text" data-dom="${i}" value="${esc(q.domain || '')}"></div>
+          </div>
+        </details>
       </div>`).join('');
 
   const pickEl = $('dt_subject');
@@ -2350,11 +2382,14 @@ function dtRenderMap(){
   $('dt_map').querySelectorAll('[data-sec]').forEach(el =>
     el.addEventListener('input', () => { DT.sections[+el.dataset.sec].name = el.value; }));
   $('dt_map').querySelectorAll('[data-q]').forEach(el =>
-    el.addEventListener('input', () => { DT.questions[+el.dataset.q].indicator = el.value; }));
+    el.addEventListener('input', () => { DT.questions[+el.dataset.q].label = el.value; }));
+  const bind = (attr, field) => $('dt_map').querySelectorAll(`[data-${attr}]`).forEach(el =>
+    el.addEventListener('input', () => { DT.questions[+el.dataset[attr]][field] = el.value; }));
+  bind('ind', 'indicator'); bind('out', 'outcome'); bind('dom', 'domain');
 }
 $('dt_reset').onclick = () => {
   if (!DT) return;
-  DT.questions.forEach(q => q.indicator = q.auto || q.short);
+  DT.questions.forEach(q => Object.assign(q, q.auto || {label: q.short}));
   dtRenderMap();
 };
 
@@ -2367,7 +2402,8 @@ function dtCompute(){
     const right = DT.students.reduce((a, st) => a + (st.scores[i] >= q.max ? 1 : 0), 0);
     const rate = DT.students.length ? round1(right / DT.students.length * 100) : 0;
     return {...q, i, section: 0, subject: sections[0].name || '',
-            indicator: (q.indicator || q.short).trim() || q.short,
+            indicator: (q.indicator || '').trim(),
+            label: (q.label || q.short).trim() || q.short,
             right, rate,
             status: rate < DT_WEAK ? 'يحتاج معالجة' : rate < 80 ? 'يحتاج متابعة' : 'متقَن'};
   }).filter(q => q.i !== undefined && DT.questions[q.i].section === pick);
@@ -2384,8 +2420,8 @@ function dtCompute(){
       section_pct[si] = max ? round1(got / max * 100) : 0;
     });
     return {...st, total, pct, level: levelOf(pct, thr), section_pct,
-            strong: qs.filter(q => st.scores[q.i] >= q.max).map(q => q.indicator),
-            weak:   qs.filter(q => st.scores[q.i] <  q.max).map(q => q.indicator)};
+            strong: qs.filter(q => st.scores[q.i] >= q.max).map(q => q.label),
+            weak:   qs.filter(q => st.scores[q.i] <  q.max).map(q => q.label)};
   });
   const nums = students.map(s => s.total);
   const classes = [...new Set(students.map(s => s.class).filter(Boolean))].sort();
@@ -2404,7 +2440,7 @@ function dtCompute(){
       .sort((a, b) => a.rate - b.rate).slice(0, 5)
       .forEach((q, k) => plan.push({
         subject: sec.name, priority: k === 0 ? 'معالجة أولوية (١)' : `متابعة (${arabicDigits(k + 1)})`,
-        indicator: `س${q.num} - ${q.indicator}`, rate: q.rate,
+        indicator: `س${q.num} - ${q.label}`, rate: q.rate,
         missing: DT.students.length - q.right,
         action: q.rate < DT_WEAK ? 'حصة علاجية مركزة وأوراق عمل تطبيقية'
                                  : 'مراجعة المؤشر وتعزيز التطبيق العملي'}));
@@ -2469,7 +2505,7 @@ function dtRender(){
       <th>عدد المتقنات</th><th>نسبة الإتقان</th><th></th><th>الحالة</th></tr></thead><tbody>
     ${[...V.questions].sort((a, b) => a.rate - b.rate).map(q => `<tr>
       <td>س${arabicDigits(q.num)}</td>
-      <td title="${esc(q.text)}">${esc(q.indicator)}</td>
+      <td title="${esc(q.text)}">${esc(q.label)}</td>
       <td>${arabicDigits(q.right)} من ${arabicDigits(V.overall.count)}</td>
       <td><b>${fmt(q.rate)}٪</b></td>
       <td style="width:110px"><span class="${barCls(q.rate)}"><i style="width:${q.rate}%"></i></span></td>
@@ -2505,7 +2541,7 @@ function dtRender(){
   html += `<div class="clsblock"><h3>مصفوفة الإجابات</h3>
     <p class="why">صف لكل طالبة وعمود لكل سؤال. مرّري المؤشر على رأس العمود لقراءة المؤشر.</p>
     <div class="matrix"><table><thead><tr><th>الطالبة</th>
-      ${V.questions.map(q => `<th title="${esc(q.subject)} — ${esc(q.indicator)}">س${arabicDigits(q.num)}</th>`).join('')}
+      ${V.questions.map(q => `<th title="${esc(q.subject)} — ${esc(q.label)}">س${arabicDigits(q.num)}</th>`).join('')}
       <th>المجموع</th></tr></thead><tbody>
     ${V.students.map(st => `<tr><td>${esc(st.name)}</td>
       ${V.questions.map(q => st.scores[q.i] >= q.max ? '<td class="y">✓</td>' : '<td class="n">✗</td>').join('')}
@@ -2552,6 +2588,26 @@ function dtCards(){
     : '<p class="note">لا توجد طالبة مطابقة.</p>';
 }
 ['dt_scope','dt_search','dt_sort'].forEach(id => $(id).addEventListener('input', dtCards));
+
+/* تعبئة قالب «ملف تحليل المؤشرات» المعتمد وإرجاعه جاهزًا */
+$('dt_moe').onclick = async () => {
+  if (!DTVIEW) return;
+  const m = meta();
+  $('dt_status').textContent = 'جارٍ تعبئة ملف الوزارة…';
+  try {
+    const body = {...DTVIEW, meta: {
+      school: m.school, principal: m.principal, teacher: m.teacher,
+      exam: $('m_exam').value, date: m.date, term: $('m_term').value,
+    }};
+    const res = await apiFetch('/moe_export', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)},
+      msg => $('dt_status').textContent = msg);
+    if (!res.ok) { const j = await res.json().catch(() => ({})); return dtError(j.error || 'فشلت التعبئة.'); }
+    downloadBlob(await res.blob(), 'ملف_تحليل_المؤشرات_معبأ.xlsx');
+    dtError('');
+  } catch (e) { dtError(OFFLINE_MSG); }
+  finally { $('dt_status').textContent = ''; }
+};
 
 $('dt_excel').onclick = async () => {
   if (!DTVIEW) return;
