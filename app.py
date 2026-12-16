@@ -342,14 +342,23 @@ def forms_layout(raw):
             "school_col": school_col, "questions": questions}
 
 
-def forms_to_frame(raw, layout):
-    """تحويل تصدير Forms إلى الأعمدة المعتادة: الاسم والفصل ومجموع النقاط."""
+def forms_to_frame(raw, layout, fallback=""):
+    """
+    تحويل تصدير Forms إلى الأعمدة المعتادة: الاسم والفصل ومجموع النقاط.
+    الفصل من خلايا الورقة إن حملت قيمة، وإلا من fallback (اسم الورقة عادةً)،
+    لأن النموذج قد يخلو من سؤال الفصل أو تتركه بعض الطالبات فارغًا.
+    """
     body = raw.iloc[1:].reset_index(drop=True)
     points = [q["points_col"] for q in layout["questions"]]
     scores = body.iloc[:, points].apply(pd.to_numeric, errors="coerce").fillna(0).sum(axis=1)
     names = body.iloc[:, layout["name_col"]].map(clean_person)
-    classes = (body.iloc[:, layout["class_col"]].map(clean_person)
-               if layout["class_col"] is not None else pd.Series([""] * len(body)))
+    if layout["class_col"] is not None:
+        classes = body.iloc[:, layout["class_col"]].map(clean_person)
+        # كل صف استجابة مستقلة، فالفراغ يعود إلى اسم الورقة لا إلى صف قبله
+        classes = classes.replace({"nan": "", "None": ""}).replace("", pd.NA)
+        classes = classes.fillna(fallback).astype(str)
+    else:
+        classes = pd.Series([fallback] * len(body), index=body.index)
     df = pd.DataFrame({"name": names, "class": classes, "score": scores})
     df = df[df["name"].astype(bool) & ~df["name"].isin(["nan", "None"])]
     # إعادة إرسال النموذج: تُبقى آخر محاولة لكل طالبة
@@ -454,7 +463,8 @@ def build_dataset(sheets, need_score=True, class_fallback=None):
         # تصدير Forms له شكله الخاص؛ يُحوَّل قبل محاولة كشف صف العناوين
         layout = forms_layout(raw)
         if layout is not None:
-            frame = forms_to_frame(raw, layout)
+            sheet_class = str(sheet_name).strip() if class_fallback is None else class_fallback
+            frame = forms_to_frame(raw, layout, fallback=sheet_class)
             if not frame.empty:
                 frames.append(frame)
                 notes.append(f"الورقة «{sheet_name}»: تصدير Microsoft Forms — "
@@ -624,15 +634,16 @@ def match_students(roster, grades):
 
     ترجع (قائمة نتائج الكشف، مجموعة فهارس صفوف الدرجات المستخدمة).
     """
-    by_key, by_tokens, by_ends = {}, {}, {}
+    by_key, by_tokens, by_first, words_of = {}, {}, {}, {}
     for idx, row in grades.iterrows():
         key = name_key(row["name"])
         by_key.setdefault(key, []).append(idx)
         words = key.split()
+        words_of[idx] = words
         by_tokens.setdefault(frozenset(words), []).append(idx)
-        if len(words) >= 2:
-            # الاسم الأول واسم العائلة ثابتان؛ ما بينهما يُختصر أو يُسقط
-            by_ends.setdefault((words[0], words[-1]), []).append(idx)
+        if words:
+            # الاسم الأول مرساة: نادرًا ما يُسقط، أما ما بعده فيُختصر أو يُحذف
+            by_first.setdefault(words[0], []).append(idx)
 
     results, used = [], set()
 
@@ -655,22 +666,22 @@ def match_students(roster, grades):
         else:
             words = key.split()
             tokens = frozenset(words)
-            ends = (words[0], words[-1]) if len(words) >= 2 else None
 
             if tokens and tokens in by_tokens:
                 match, how = pick(by_tokens[tokens], cls), "tokens"
-            elif ends in by_ends:
-                # نفس الاسم الأول والعائلة: يُقبل إن كان الأقصر داخل الأطول بترتيبه
-                nested = [i for i in by_ends[ends]
-                          if is_subsequence(words, name_key(grades.at[i, "name"]).split())
-                          or is_subsequence(name_key(grades.at[i, "name"]).split(), words)]
+            elif words and words[0] in by_first:
+                # «جوري عمر» و«جوري عمر العتيبي»: الأقصر داخل الأطول بترتيبه نفسه،
+                # سواء أسقطت اسم العائلة أو اسم الأب أو كليهما
+                nested = [i for i in by_first[words[0]]
+                          if is_subsequence(words, words_of[i])
+                          or is_subsequence(words_of[i], words)]
                 if nested:
-                    match = pick(nested, cls)
-                    # اثنتان تشتركان في الطرفين وتختلفان في الأوسط: اجتهاد يُراجع
-                    how = "nested" if len(nested) == 1 else "tokens"
-                else:
-                    match, how = pick(by_ends[ends], cls), "fuzzy"
-            else:
+                    # مرشحة واحدة: يقين. أكثر: الفصل يرجّح، ويبقى اجتهادًا يُراجع
+                    same = [i for i in nested if class_key(grades.at[i, "class"]) == cls]
+                    pool = same if len(same) == 1 else nested
+                    match = pick(pool, cls)
+                    how = "nested" if len(pool) == 1 else "tokens"
+            if match is None and how is None:
                 best, ratio = None, 0.0
                 for cand_key, idxs in by_key.items():
                     r = difflib.SequenceMatcher(None, key, cand_key).ratio()
