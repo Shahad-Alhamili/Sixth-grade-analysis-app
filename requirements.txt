@@ -1,5 +1,6 @@
-flask
-pandas
-openpyxl
-gunicorn
-Pillow
+# نسخ مثبّتة: الترقية التلقائية على الخادم قد تكسر قراءة الملفات دون سابق إنذار
+Flask==3.1.0
+pandas==2.2.3
+openpyxl==3.1.5
+Pillow==11.0.0
+gunicorn==23.0.0

@@ -159,6 +159,13 @@
         transition:border-color .15s,background-color .15s,color .15s}
   .drop:hover,.drop.over{border-color:var(--teal);background-color:var(--teal-soft);color:var(--teal-deep)}
   .drop > *{position:relative;z-index:1}
+  .trybar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;
+          padding:10px 14px;background:#F4F8F7;border:1px dashed var(--line);border-radius:10px}
+  .trybar span{font-size:.82rem;color:var(--muted)}
+  .trybar button{background:transparent;border:1px solid var(--teal);color:var(--teal-deep);
+                 font-weight:600;font-size:.82rem;padding:6px 14px;border-radius:8px}
+  .trybar button:hover{background:var(--teal-soft)}
+  .trybar a{font-size:.8rem;color:var(--muted);text-decoration:underline}
   .drop .doodle{position:absolute;inset:0;width:100%;height:100%;z-index:0;opacity:.5;pointer-events:none}
   .drop input{display:none}
   .drop .hint{display:block;font-weight:400;font-size:.84rem;margin-top:5px;color:var(--muted)}
@@ -581,6 +588,9 @@
     <div class="grp">الشهادات</div>
     <button class="mtab" data-pane="paneThanks"><span class="ic">★</span>شهادات الشكر</button>
     <div class="sep"></div>
+    <a class="mtab" href="/static/guide.pdf" target="_blank" rel="noopener"
+       style="text-decoration:none"><span class="ic">؟</span>دليل الاستخدام (PDF)</a>
+    <div class="sep"></div>
     <div class="foot">بيانات المدرسة والمعلمة تُضبط مرة واحدة من الشريط أعلى الصفحة،
       وتظهر في كل تقرير وشهادة.
       <span style="display:block;margin-top:10px;padding-top:9px;border-top:1px solid var(--line);
@@ -597,14 +607,15 @@
       <span class="sumact">تعديل</span>
     </summary>
     <div class="grid">
-      <div><label>اسم المدرسة</label><input type="text" id="m_school" value="الابتدائية 327"></div>
+      <div><label>اسم المدرسة</label><input type="text" id="m_school" placeholder="مثال: الابتدائية ١٢٣"></div>
       <div><label>المادة</label><input type="text" id="m_subject" placeholder="مثال: الرياضيات"></div>
       <div><label>نوع الاختبار</label><input type="text" id="m_exam" placeholder="مثال: الاختبار التشخيصي قبلي"></div>
       <div><label>المرحلة الدراسية / الصف</label><input type="text" id="m_grade" placeholder="مثال: سادس"></div>
       <div><label>السنة / الفصل الدراسي</label><input type="text" id="m_term" placeholder="مثال: الفصل الأول / ١٤٤٨هـ"></div>
-      <div><label>اسم المعلمة</label><input type="text" id="m_teacher" value="هيا عبدالله الدجين" placeholder="يظهر في تذييل الصفحة"></div>
-      <div><label>اسم مديرة المدرسة</label><input type="text" id="m_principal" value="جميلة العتيبي"></div>
+      <div><label>اسم المعلمة</label><input type="text" id="m_teacher" placeholder="يظهر في تذييل الصفحة والشهادات"></div>
+      <div><label>اسم مديرة المدرسة</label><input type="text" id="m_principal" placeholder="يظهر في تذييل التقرير"></div>
       <div><label>تاريخ الشهادات</label><input type="text" id="m_date" placeholder="مثال: ١٤٤٨/٢/١٥هـ"></div>
+      <div><label>الإدارة التعليمية</label><input type="text" id="m_admin" placeholder="مثال: الإدارة العامة للتعليم بمنطقة الرياض"></div>
     </div>
   </details>
 
@@ -630,9 +641,14 @@
         <div class="file" id="fileName"></div>
       </div>
       <div class="sidefields">
-        <div><label>الدرجة الكلية</label><input type="number" id="total" value="20" min="1" step="0.5"></div>
+        <div><label>الدرجة الكلية <span style="font-weight:500;color:var(--muted)">(تُستنتج من ملف Forms)</span></label><input type="number" id="total" value="20" min="1" step="0.5"></div>
         <div><label>حد المتابعة %</label><input type="number" id="support" value="60" min="0" max="100"></div>
       </div>
+    </div>
+    <div class="trybar">
+      <span>أول مرة؟ جرّبي الأداة ببيانات من نسج الخيال قبل رفع ملف طالباتك.</span>
+      <button type="button" data-try="file">جرّبي بملف تجريبي</button>
+      <a href="/sample">تنزيل الملف التجريبي</a>
     </div>
     <div class="actions">
       <button class="btn-primary" id="run">إنشاء التقرير</button>
@@ -881,20 +897,30 @@
         فتُطابَق الأسماء بين الورقتين ويُحسب مقدار التحسن لكل طالبة ونسبته وتغيّر تقديرها.
         لا يلزم أن تتساوى الدرجة الكلية للاختبارين؛ المقارنة تجري بالنسب المئوية.</p>
 
-      <div class="drop" id="pg_fileDrop" style="margin-top:18px">
-        <input type="file" id="pg_file" accept=".xlsx,.xls">
-        <div>ملف الاختبارين
-          <span class="hint">ورقة للقبلي وورقة للبعدي في الملف نفسه</span>
+      <div class="worksplit" style="grid-template-columns:1fr 1fr;gap:16px;margin-top:18px">
+        <div class="drop" id="pg_fileDrop">
+          <input type="file" id="pg_file" accept=".xlsx,.xls,.csv">
+          <div>ملف الاختبار القبلي
+            <span class="hint">تصدير Forms، أو ملف فيه ورقتا القبلي والبعدي معًا</span>
+          </div>
+          <div class="file" id="pg_fileName"></div>
         </div>
-        <div class="file" id="pg_fileName"></div>
+        <div class="drop" id="pg_postDrop">
+          <input type="file" id="pg_post" accept=".xlsx,.xls,.csv">
+          <div>ملف الاختبار البعدي
+            <span style="font-weight:500;color:var(--muted)">(إن كان منفصلًا)</span>
+            <span class="hint">يُترك فارغًا حين يكون الاختباران في ملف واحد</span>
+          </div>
+          <div class="file" id="pg_postName"></div>
+        </div>
       </div>
 
       <div class="worksplit" id="pg_setup" style="grid-template-columns:1fr;margin-top:18px">
         <div class="sidefields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px">
           <div><label>ورقة الاختبار القبلي</label><select id="pg_sheetPre"></select></div>
-          <div><label>الدرجة الكلية للقبلي</label><input type="number" id="pg_totalPre" value="20" min="1" step="any"></div>
+          <div><label>الدرجة الكلية للقبلي</label><input type="number" id="pg_totalPre" min="1" step="any" placeholder="تُستنتج تلقائيًا"></div>
           <div><label>ورقة الاختبار البعدي</label><select id="pg_sheetPost"></select></div>
-          <div><label>الدرجة الكلية للبعدي</label><input type="number" id="pg_totalPost" value="20" min="1" step="any"></div>
+          <div><label>الدرجة الكلية للبعدي</label><input type="number" id="pg_totalPost" min="1" step="any" placeholder="تُستنتج تلقائيًا"></div>
         </div>
       </div>
 
@@ -968,7 +994,7 @@
         <div class="drop" id="dt_fileDrop">
           <input type="file" id="dt_file" accept=".xlsx,.xls,.csv">
           <div>ملف نتائج الاختبار
-            <span class="hint">تصدير Microsoft Forms: عمود «النقاط - ...» لكل سؤال</span>
+            <span class="hint">تصدير Microsoft Forms كما هو</span>
           </div>
           <div class="file" id="dt_fileName"></div>
         </div>
@@ -979,6 +1005,12 @@
           </div>
           <div class="file" id="dt_rosterName"></div>
         </div>
+      </div>
+
+      <div class="trybar">
+        <span>أول مرة؟ جرّبي الأداة ببيانات من نسج الخيال قبل رفع ملف طالباتك.</span>
+        <button type="button" data-try="dt_file">جرّبي بملف تجريبي</button>
+        <a href="/sample">تنزيل الملف التجريبي</a>
       </div>
 
       <div class="actions">
@@ -1041,7 +1073,7 @@
 
 <script>
 const LEVEL_COLORS = ['#4CBF8E','#2AA79B','#3D9BE9','#F39A3C','#F26D6D'];
-const ADMIN = 'الإدارة العامة للتعليم بمنطقة الرياض';
+
 const ROWS_PER_PAGE = 18;
 let DATA = null, scope = null;   // scope: اسم الفصل أو '__grade'
 const charts = {};
@@ -1077,7 +1109,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 function meta(){
   const g = true;  // جميع النصوص بصيغة المؤنث
   return {
-    admin: ADMIN, school: $('m_school').value.trim(),
+    admin: $('m_admin').value.trim(), school: $('m_school').value.trim(),
     subject: $('m_subject').value.trim() || '—', exam: $('m_exam').value.trim(),
     grade: $('m_grade').value.trim(), term: $('m_term').value.trim() || '—',
     teacher: $('m_teacher').value.trim(), principal: $('m_principal').value.trim(),
@@ -1121,7 +1153,8 @@ $('run').onclick = async () => {
 function showError(msg){ const e=$('error'); e.textContent=msg; e.style.display='block'; }
 
 /* إعادة رسم التقرير عند تعديل البيانات اليدوية */
-const META_FIELDS = ['m_school','m_subject','m_exam','m_grade','m_term','m_teacher','m_principal','m_date'];
+const META_FIELDS = ['m_school','m_admin','m_subject','m_exam','m_grade','m_term',
+                     'm_teacher','m_principal','m_date'];
 META_FIELDS.forEach(id => $(id).addEventListener('input', () => {
   updateSettingsSummary();
   if (DATA) { renderReport(); renderCerts(); }
@@ -1138,10 +1171,31 @@ function updateSettingsSummary(){
     m.teacher ? 'معلمة ' + esc(m.teacher) : miss('أضيفي اسم المعلمة'),
   ];
   $('settingsSummary').innerHTML = parts.join(' · ');
-  $('headSub').textContent = 'الصف السادس الابتدائي'
-    + (m.subject !== '—' ? ' · ' + m.subject : '')
-    + ' · الإدارة العامة للتعليم بمنطقة الرياض';
+  $('headSub').textContent = [m.school, m.admin, m.subject !== '—' ? m.subject : '']
+    .filter(Boolean).join(' · ')
+    || 'أداة مستقلة لتحليل نتائج الطالبات وإعداد تقاريرها وشهاداتها';
 }
+
+/* الإعدادات تُحفظ في متصفح المعلمة وحدها، فلا تُعاد كتابتها في كل زيارة.
+   التخزين قد يكون ممنوعًا (تصفح خاص)، فكل قراءة وكتابة داخل try. */
+const SETTINGS_KEY = 'exam-analysis-settings';
+function loadSettings(){
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    META_FIELDS.forEach(id => { if (saved[id] && $(id)) $(id).value = saved[id]; });
+  } catch (e) { /* التخزين غير متاح: تبقى الحقول فارغة */ }
+}
+function saveSettings(){
+  try {
+    const data = {};
+    META_FIELDS.forEach(id => { if ($(id)) data[id] = $(id).value; });
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
+  } catch (e) { /* التخزين غير متاح: تُستعمل القيم في هذه الجلسة وحدها */ }
+}
+META_FIELDS.forEach(id => { if ($(id)) $(id).addEventListener('input', saveSettings); });
+loadSettings();
+// أول زيارة: اللوحة تُفتح لأن الحقول فارغة ولن تُلاحظ وهي مطوية
+if (!$('m_school').value && !$('m_teacher').value) $('settingsBox').open = true;
 updateSettingsSummary();
 
 /* ---------------- أجزاء التقرير ---------------- */
@@ -2037,6 +2091,7 @@ const PG_DEFAULT_BODY =
 $('pg_text').value = PG_DEFAULT_BODY;
 
 abDrop('pg_fileDrop', 'pg_file', 'pg_fileName');
+abDrop('pg_postDrop', 'pg_post', 'pg_postName');
 
 function pgError(msg){ const e = $('pg_error'); e.textContent = msg; e.style.display = msg ? 'block' : 'none'; }
 
@@ -2060,6 +2115,11 @@ pgFileInput.onchange = async () => {
     $('pg_sheetPost').innerHTML = opts;
     if (json.pre) $('pg_sheetPre').value = json.pre;
     if (json.post) $('pg_sheetPost').value = json.post;
+    // ورقة واحدة: الاختبار البعدي يأتي من الملف الثاني لا من ورقة أخرى
+    const single = json.single === true;
+    $('pg_sheetPost').disabled = single;
+    $('pg_sheetPre').disabled = single;
+    if (single) $('pg_status').textContent = 'الملف فيه ورقة واحدة — ارفعي ملف الاختبار البعدي.';
   } catch (e) { pgError(OFFLINE_MSG); }
   finally { $('pg_status').textContent = ''; }
 };
@@ -2067,13 +2127,15 @@ pgFileInput.onchange = async () => {
 $('pg_run').onclick = async () => {
   pgError('');
   if (!pgFileInput.files[0]) return pgError('ارفعي ملف الاختبارين أولًا.');
-  if ($('pg_sheetPre').value && $('pg_sheetPre').value === $('pg_sheetPost').value)
-    return pgError('اختاري ورقتين مختلفتين للقبلي والبعدي.');
+  if (!$('pg_post').files[0] && $('pg_sheetPre').value
+      && $('pg_sheetPre').value === $('pg_sheetPost').value)
+    return pgError('اختاري ورقتين مختلفتين للقبلي والبعدي، أو ارفعي ملفًا منفصلًا للبعدي.');
   $('pg_status').textContent = 'جارٍ القياس…';
   let json;
   try {
     const fd = new FormData();
     fd.append('file', pgFileInput.files[0]);
+    if ($('pg_post').files[0]) fd.append('file_post', $('pg_post').files[0]);
     fd.append('sheet_pre', $('pg_sheetPre').value);
     fd.append('sheet_post', $('pg_sheetPost').value);
     fd.append('total_pre', $('pg_totalPre').value);
@@ -2714,6 +2776,26 @@ $('dt_printCards').onclick = () => {
     + ($('dt_cardsBody').querySelector('.stcards')?.outerHTML || '');
   printNode(node, false, $('dt_status'));
 };
+
+/* زر التجربة: يُنزّل الملف التجريبي ويضعه في حقل الرفع فيمر بالمسار المعتاد */
+document.querySelectorAll('[data-try]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const input = $(btn.dataset.try);
+    const original = btn.textContent;
+    btn.disabled = true; btn.textContent = 'جارٍ التحميل…';
+    try {
+      const res = await apiFetch('/sample', {}, m => btn.textContent = m);
+      const blob = await res.blob();
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'ملف_تجريبي.xlsx', {type: blob.type}));
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', {bubbles: true}));
+      if (typeof input.onchange === 'function') input.onchange();
+    } catch (e) {
+      alert('تعذّر تحميل الملف التجريبي. تأكدي من الاتصال.');
+    } finally { btn.disabled = false; btn.textContent = original; }
+  });
+});
 
 /* ---------------- التبويبات الرئيسية ---------------- */
 document.querySelectorAll('.mtab').forEach(btn => btn.onclick = () => {

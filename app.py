@@ -18,9 +18,13 @@
 import difflib
 import io
 import json
+import logging
 import os
+import random
 import re
-from collections import deque
+import threading
+import time
+from collections import defaultdict, deque
 
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_file
@@ -30,6 +34,81 @@ from openpyxl.utils import get_column_letter
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # الحد الأقصى لحجم الملف المرفوع: 10MB
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+)
+
+# ---------------------------------------------------------------------------
+# حدّ معدل الطلبات
+# ---------------------------------------------------------------------------
+# الغرض حماية الخدمة من استهلاك المعالج لا التحقق من الهوية: معالجة ملف واحدة
+# تستغرق نحو ٨٠ ملي ثانية، فمئات الطلبات المتتابعة من مصدر واحد تُبطئ الجميع.
+# العدّ في الذاكرة لكل عامل على حدة، فالحد الفعلي = العدد × عدد العمال.
+RATE_LIMIT = int(os.environ.get("RATE_LIMIT", "40"))     # طلبًا
+RATE_WINDOW = int(os.environ.get("RATE_WINDOW", "60"))   # في كم ثانية
+_hits = defaultdict(deque)
+_hits_lock = threading.Lock()
+
+
+def client_ip():
+    """عنوان الطالب الحقيقي؛ Render يضعه في X-Forwarded-For."""
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    return forwarded.split(",")[0].strip() or request.remote_addr or "unknown"
+
+
+@app.before_request
+def throttle():
+    """الطلبات الثقيلة وحدها تُحسب: قراءة الصفحة وفحص الصحة لا يُحسبان."""
+    if request.method != "POST":
+        return None
+    now = time.monotonic()
+    ip = client_ip()
+    with _hits_lock:
+        window = _hits[ip]
+        while window and now - window[0] > RATE_WINDOW:
+            window.popleft()
+        if len(window) >= RATE_LIMIT:
+            app.logger.warning("تجاوز حد الطلبات: %s", ip)
+            return jsonify(error="طلبات كثيرة في وقت قصير. انتظري دقيقة ثم أعيدي "
+                                 "المحاولة."), 429
+        window.append(now)
+        if len(_hits) > 5000:   # تنظيف دوري لئلا تنمو الذاكرة بلا حد
+            for key in [k for k, v in _hits.items()
+                        if not v or now - v[-1] > RATE_WINDOW]:
+                del _hits[key]
+    return None
+
+
+@app.after_request
+def security_headers(response):
+    """ترويسات أمان أساسية. الصفحة تُحمّل الخطوط والرسوم من شبكات توصيل محددة."""
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com data:; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'self'")
+    return response
+
+
+@app.errorhandler(413)
+def too_large(_error):
+    return jsonify(error="حجم الملف أكبر من عشرة ميجابايت."), 413
+
+
+@app.errorhandler(500)
+def server_error(error):
+    app.logger.exception("خطأ غير متوقع: %s", error)
+    return jsonify(error="حدث خطأ غير متوقع أثناء المعالجة. تأكدي من الملف وأعيدي "
+                         "المحاولة."), 500
 
 # التقديرات حسب نموذج تحليل النتائج المعتمد في المدارس
 LEVEL_NAMES = ["ممتاز", "جيد جدًا", "جيد", "مقبول", "ضعيف"]
@@ -195,6 +274,100 @@ def read_sheets(file):
     return [(n, df) for n, df in sheets.items() if not df.dropna(how="all").empty]
 
 
+# ---------------------------------------------------------------------------
+# تصدير Microsoft Forms
+# ---------------------------------------------------------------------------
+# تصدير Forms يضع لكل سؤال ثلاثة أعمدة متتالية: إجابة الطالبة، ثم "النقاط - س"،
+# ثم "الملاحظات - س". هذا الشكل مقبول في كل الصفحات: يُكتشف تلقائيًا ويُحوَّل إلى
+# الأعمدة الثلاثة المعتادة (الاسم، الفصل، الدرجة) بجمع نقاط الأسئلة.
+POINTS_PREFIX = "النقاط - "
+NOTES_PREFIX = "الملاحظات - "
+META_FIELDS = {
+    "name": ("اسم الطالب", "اسم الطالبة", "الاسم", "اسم الطالب/ة"),
+    "class": ("الفصل", "الشعبة", "الفصل (الشعبة)", "الصف"),
+    "school": ("اسم المدرسة", "المدرسة"),
+}
+
+
+def forms_meta_col(headers, keys):
+    """
+    عمود بيانات في تصدير Forms. تُجرَّب المسميات بترتيبها لا بترتيب الأعمدة، لأن
+    Forms يضيف عمودًا عامًا اسمه «الاسم» يسبق سؤال «اسم الطالب» ويبقى فارغًا في
+    النماذج المجهولة.
+    """
+    for key in keys:
+        flat_key = normalize(key)
+        for i, h in enumerate(headers):
+            if normalize(h) == flat_key and not h.startswith((POINTS_PREFIX, NOTES_PREFIX)):
+                return i
+    for key in keys:
+        flat_key = normalize(key)
+        for i, h in enumerate(headers):
+            if flat_key in normalize(h) and not h.startswith((POINTS_PREFIX, NOTES_PREFIX)):
+                return i
+    return None
+
+
+def forms_layout(raw):
+    """
+    قراءة بنية تصدير Forms من ورقة خام، أو None إن لم تكن بهذا الشكل.
+    ترجع قاموسًا فيه صف العناوين وعمودا الاسم والفصل وأعمدة نقاط الأسئلة.
+    """
+    if raw.shape[0] < 2:
+        return None
+    headers = ["" if pd.isna(v) else str(v).strip() for v in raw.iloc[0]]
+    if not any(h.startswith(POINTS_PREFIX) for h in headers):
+        return None
+    name_col = forms_meta_col(headers, META_FIELDS["name"])
+    if name_col is None:
+        return None
+    class_col = forms_meta_col(headers, META_FIELDS["class"])
+    school_col = forms_meta_col(headers, META_FIELDS["school"])
+    meta_cols = {c for c in (name_col, class_col, school_col) if c is not None}
+    meta_titles = {normalize(headers[c]) for c in meta_cols}
+
+    questions = []
+    for i, h in enumerate(headers):
+        if not h.startswith(POINTS_PREFIX):
+            continue
+        base = h[len(POINTS_PREFIX):].strip()
+        # حقول البيانات تأخذ شكل السؤال نفسه في التصدير، فتُستبعد
+        if normalize(base) in meta_titles or i - 1 in meta_cols:
+            continue
+        answer_col = i - 1 if i > 0 and normalize(headers[i - 1]) == normalize(base) else None
+        questions.append({"points_col": i, "answer_col": answer_col, "base": base})
+    if not questions:
+        return None
+    return {"headers": headers, "name_col": name_col, "class_col": class_col,
+            "school_col": school_col, "questions": questions}
+
+
+def forms_to_frame(raw, layout):
+    """تحويل تصدير Forms إلى الأعمدة المعتادة: الاسم والفصل ومجموع النقاط."""
+    body = raw.iloc[1:].reset_index(drop=True)
+    points = [q["points_col"] for q in layout["questions"]]
+    scores = body.iloc[:, points].apply(pd.to_numeric, errors="coerce").fillna(0).sum(axis=1)
+    names = body.iloc[:, layout["name_col"]].map(clean_person)
+    classes = (body.iloc[:, layout["class_col"]].map(clean_person)
+               if layout["class_col"] is not None else pd.Series([""] * len(body)))
+    df = pd.DataFrame({"name": names, "class": classes, "score": scores})
+    df = df[df["name"].astype(bool) & ~df["name"].isin(["nan", "None"])]
+    # إعادة إرسال النموذج: تُبقى آخر محاولة لكل طالبة
+    df = df.drop_duplicates(subset=["name", "class"], keep="last")
+    return df.reset_index(drop=True)
+
+
+def forms_total(layout, raw):
+    """الدرجة الكلية للاختبار: مجموع أعلى نقاط لوحظت في كل سؤال."""
+    body = raw.iloc[1:]
+    total = 0.0
+    for q in layout["questions"]:
+        col = pd.to_numeric(body.iloc[:, q["points_col"]], errors="coerce")
+        top = col.max()
+        total += float(top) if pd.notna(top) and top > 0 else 1.0
+    return round(total, 2)
+
+
 def build_dataset(sheets, need_score=True, class_fallback=None):
     """
     دمج أوراق الملف في جدول واحد بالأعمدة: name, class, score.
@@ -212,6 +385,17 @@ def build_dataset(sheets, need_score=True, class_fallback=None):
 
     frames, errors, notes = [], [], []
     for sheet_name, raw in sheets:
+        # تصدير Forms له شكله الخاص؛ يُحوَّل قبل محاولة كشف صف العناوين
+        layout = forms_layout(raw)
+        if layout is not None:
+            frame = forms_to_frame(raw, layout)
+            if not frame.empty:
+                frames.append(frame)
+                notes.append(f"الورقة «{sheet_name}»: تصدير Microsoft Forms — "
+                             f"{len(layout['questions'])} سؤالًا، "
+                             f"الدرجة الكلية {forms_total(layout, raw):g}، "
+                             f"{len(frame)} طالبة.")
+                continue
         # يُحتفظ بالفهرس الأصلي ليعكس رقم الصف كما هو في ملف Excel
         raw = raw.dropna(how="all")
         if raw.empty:
@@ -588,13 +772,6 @@ def logo():
 # تصدير Forms يضع لكل سؤال ثلاثة أعمدة متتالية: إجابة الطالبة، ثم "النقاط - س"،
 # ثم "الملاحظات - س". تُكتشف الأسئلة من أعمدة النقاط، وتُستبعد منها حقول
 # البيانات (اسم الطالبة والمدرسة والفصل) لأنها تأخذ الشكل نفسه بلا درجة.
-POINTS_PREFIX = "النقاط - "
-NOTES_PREFIX = "الملاحظات - "
-META_FIELDS = {
-    "name": ("اسم الطالب", "اسم الطالبة", "الاسم", "اسم الطالب/ة"),
-    "class": ("الفصل", "الشعبة", "الفصل (الشعبة)", "الصف"),
-    "school": ("اسم المدرسة", "المدرسة"),
-}
 QUESTION_NO = re.compile(r"السؤال\s*\(\s*([0-9٠-٩]+)\s*\)")
 EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️‍]+")
 
@@ -827,47 +1004,20 @@ def detail():
         return jsonify(error="الملف فارغ."), 400
 
     raw = sheets[0][1]
-    if raw.shape[0] < 2:
-        return jsonify(error="الورقة لا تحتوي بيانات طالبات."), 400
-    headers = ["" if pd.isna(v) else str(v).strip() for v in raw.iloc[0]]
+    # الكشف نفسه المستعمل في بقية الصفحات، فلا تتفرع قراءة Forms في موضعين
+    layout = forms_layout(raw)
+    if layout is None:
+        return jsonify(error="هذا ليس تصدير Microsoft Forms. يُتوقع عمود «النقاط - ...» "
+                             "لكل سؤال وسؤال عنوانه «اسم الطالب»."), 400
+    headers = layout["headers"]
     body = raw.iloc[1:].reset_index(drop=True)
-
-    def find_meta(keys):
-        """
-        عمود بيانات يُطابق أحد المسميات. تُجرَّب المسميات بترتيبها لا بترتيب
-        الأعمدة، لأن Forms يضيف عمودًا عامًا اسمه «الاسم» يسبق سؤال «اسم الطالب»
-        ويبقى فارغًا في النماذج المجهولة.
-        """
-        plain = [h for h in headers]
-        for key in keys:
-            k = normalize(key)
-            for i, h in enumerate(plain):
-                if normalize(h) == k and not h.startswith((POINTS_PREFIX, NOTES_PREFIX)):
-                    return i
-        for key in keys:
-            k = normalize(key)
-            for i, h in enumerate(plain):
-                if k in normalize(h) and not h.startswith((POINTS_PREFIX, NOTES_PREFIX)):
-                    return i
-        return None
-
-    name_col = find_meta(META_FIELDS["name"])
-    if name_col is None:
-        return jsonify(error="لم يُعثر على عمود اسم الطالبة. يُتوقع سؤال في النموذج "
-                             "عنوانه «اسم الطالب»."), 400
-    class_col = find_meta(META_FIELDS["class"])
-    school_col = find_meta(META_FIELDS["school"])
-    meta_cols = {c for c in (name_col, class_col, school_col) if c is not None}
-    meta_titles = {normalize(headers[c]) for c in meta_cols}
+    name_col, class_col = layout["name_col"], layout["class_col"]
 
     questions = []
-    for i, h in enumerate(headers):
-        if not h.startswith(POINTS_PREFIX):
-            continue
-        base = h[len(POINTS_PREFIX):].strip()
-        if normalize(base) in meta_titles or i - 1 in meta_cols:
-            continue
-        answer_col = i - 1 if i > 0 and normalize(headers[i - 1]) == normalize(base) else None
+    for q in layout["questions"]:
+        base = q["base"]
+        i = q["points_col"]
+        answer_col = q["answer_col"]
         m = QUESTION_NO.search(base)
         num = int(str(m.group(1)).translate(ARABIC_DIGITS)) if m else len(questions) + 1
         col = pd.to_numeric(body.iloc[:, i], errors="coerce")
@@ -877,10 +1027,6 @@ def detail():
             "short": short_text(base),
             "max": float(col.max()) if col.notna().any() and col.max() > 0 else 1.0,
         })
-
-    if not questions:
-        return jsonify(error="لم يُعثر على أسئلة في الملف. يُتوقع تصدير Microsoft Forms "
-                             "فيه عمود «النقاط - ...» لكل سؤال."), 400
 
     # مجموعة مادة جديدة كلما عاد ترقيم الأسئلة إلى البداية
     sections, current = [], []
@@ -1250,6 +1396,67 @@ def moe_export():
     return response
 
 
+# ---------------------------------------------------------------------------
+# ملف تجريبي
+# ---------------------------------------------------------------------------
+# أسماء وبيانات من نسج الخيال، كي تُجرَّب الأداة قبل رفع بيانات طالبات حقيقيات.
+SAMPLE_FIRST = ["نورة", "سارة", "ريم", "لمى", "دانة", "هيا", "جواهر", "منال", "شهد",
+                "وعد", "رغد", "أسماء", "بشائر", "تالا", "جنى", "رزان", "سلمى", "غادة"]
+SAMPLE_MID = ["محمد", "فهد", "خالد", "سعد", "علي", "تركي", "ناصر", "عبدالله", "سلطان"]
+SAMPLE_LAST = ["العتيبي", "القحطاني", "الدوسري", "الشهري", "الزهراني", "المطيري",
+               "الحربي", "السبيعي", "الغامدي"]
+SAMPLE_QUESTIONS = [
+    ("ما القيمة المنزلية للرقم ٤ في العدد ١٤٨٬٢٣٠؟", 0.93),
+    ("ما قيمة العبارة ٥ × (ن + ٣) عندما ن = ٤؟", 0.88),
+    ("ما القاسم المشترك الأكبر للعددين ٢٤ و٣٦؟", 0.74),
+    ("أكملي النمط: ٣، ٦، ١٢، ٢٤، ...", 0.81),
+    ("كم ساعة في ٢١٠ دقيقة؟", 0.69),
+    ("ما حجم منشور أبعاده ٥ سم و٤ سم و٣ سم؟", 0.63),
+    ("ما المنوال في التمثيل بالنقاط المجاور؟", 0.52),
+    ("كيف تتأثر القيمة المتوسطة بإضافة قيمة متطرفة؟", 0.47),
+]
+
+
+@app.route("/sample")
+def sample():
+    """ملف تجريبي بشكل تصدير Microsoft Forms، ببيانات من نسج الخيال."""
+    rnd = random.Random(20261216)          # بذرة ثابتة ليخرج الملف نفسه كل مرة
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+
+    headers = ["Id", "وقت البدء", "وقت الإكمال", "البريد الإلكتروني", "الاسم"]
+    headers += ["اسم الطالب", POINTS_PREFIX + "اسم الطالب", NOTES_PREFIX + "اسم الطالب"]
+    headers += ["الفصل", POINTS_PREFIX + "الفصل", NOTES_PREFIX + "الفصل"]
+    for i, (text, _) in enumerate(SAMPLE_QUESTIONS, 1):
+        title = f"السؤال({i}): {text}"
+        headers += [title, POINTS_PREFIX + title, NOTES_PREFIX + title]
+    ws.append(headers)
+
+    seen = set()
+    for i in range(1, 61):
+        while True:
+            name = (f"{rnd.choice(SAMPLE_FIRST)} {rnd.choice(SAMPLE_MID)} "
+                    f"{rnd.choice(SAMPLE_LAST)}")
+            if name not in seen:
+                seen.add(name)
+                break
+        section = rnd.choice(["سادس أ", "سادس ب", "سادس ج"])
+        # قدرة الطالبة تُزيح احتمال الإجابة الصحيحة، فتظهر فروق حقيقية بين الطالبات
+        ability = rnd.uniform(-0.18, 0.18)
+        row = [i, "", "", "", "", name, 0, "", section, 0, ""]
+        for text, rate in SAMPLE_QUESTIONS:
+            row += ["", 1 if rnd.random() < min(0.98, max(0.05, rate + ability)) else 0, ""]
+        ws.append(row)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name="ملف_تجريبي.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument."
+                              "spreadsheetml.sheet")
+
+
 @app.route("/health")
 def health():
     """طلب خفيف تستدعيه الصفحة عند فتحها لإيقاظ الخدمة قبل أول رفع ملف."""
@@ -1261,10 +1468,6 @@ def analyze():
     file = request.files.get("file")
     if not file or not file.filename:
         return jsonify(error="لم يتم رفع ملف الدرجات."), 400
-
-    total = to_number(request.form.get("total", ""))
-    if not total or total <= 0:
-        return jsonify(error="الدرجة الكلية يجب أن تكون رقمًا أكبر من صفر."), 400
 
     thresholds = [to_number(request.form.get(k, d)) for k, d in DEFAULT_THRESHOLDS]
     if any(t is None for t in thresholds) or thresholds != sorted(thresholds, reverse=True):
@@ -1279,6 +1482,15 @@ def analyze():
         return jsonify(error="تعذّرت قراءة الملف. الصيغ المدعومة: Excel (.xlsx) أو CSV."), 400
     if not sheets:
         return jsonify(error="الملف لا يحتوي على أي بيانات."), 400
+
+    # تصدير Forms يحمل درجة كل سؤال، فتُستنتج منه الدرجة الكلية عند إغفالها
+    total = to_number(request.form.get("total", ""))
+    layout = forms_layout(sheets[0][1])
+    detected_total = forms_total(layout, sheets[0][1]) if layout is not None else None
+    if (not total or total <= 0) and detected_total:
+        total = detected_total
+    if not total or total <= 0:
+        return jsonify(error="الدرجة الكلية يجب أن تكون رقمًا أكبر من صفر."), 400
 
     data, errors, notes = build_dataset(sheets)
     if data.empty:
@@ -1333,6 +1545,7 @@ def analyze():
 
     return jsonify({
         "total": total,
+        "detected_total": detected_total,
         "thresholds": thresholds,
         "ranges": level_ranges(thresholds, total),
         "support_threshold": support_threshold,
@@ -1597,10 +1810,10 @@ def sheets_route():
         return jsonify(error="تعذّرت قراءة الملف. الصيغ المدعومة: Excel (.xlsx) أو CSV."), 400
     names = [n for n, _ in sheets]
     if len(names) < 2:
-        return jsonify(error="الملف يحتوي ورقة واحدة فقط. يلزم ورقة للاختبار القبلي "
-                             "وأخرى للبعدي في الملف نفسه."), 400
+        return jsonify(sheets=names, pre=names[0] if names else None, post=None,
+                       single=True)
     pre, post = guess_test_sheets(names)
-    return jsonify(sheets=names, pre=pre, post=post)
+    return jsonify(sheets=names, pre=pre, post=post, single=False)
 
 
 @app.route("/progress", methods=["POST"])
@@ -1610,26 +1823,34 @@ def progress():
     if not file or not file.filename:
         return jsonify(error="لم يتم رفع الملف."), 400
 
-    total_pre = to_number(request.form.get("total_pre", ""))
-    total_post = to_number(request.form.get("total_post", ""))
-    if not total_pre or total_pre <= 0 or not total_post or total_post <= 0:
-        return jsonify(error="الدرجة الكلية لكل اختبار يجب أن تكون رقمًا أكبر من صفر."), 400
-
     thresholds = [to_number(request.form.get(k, d)) for k, d in DEFAULT_THRESHOLDS]
     if any(t is None for t in thresholds) or thresholds != sorted(thresholds, reverse=True):
         return jsonify(error="حدود التقديرات غير صحيحة؛ يجب أن تكون تنازلية."), 400
 
+    # ملفان منفصلان (تصديرا Forms مثلًا) أو ملف واحد فيه ورقتان
+    post_file = request.files.get("file_post")
     try:
         sheets = read_sheets(file)
+        if post_file and post_file.filename:
+            post_sheets = read_sheets(post_file)
+            if not post_sheets:
+                return jsonify(error="ملف الاختبار البعدي فارغ."), 400
+            sheets = [("الاختبار القبلي", sheets[0][1]),
+                      ("الاختبار البعدي", post_sheets[0][1])]
     except Exception:
         return jsonify(error="تعذّرت قراءة الملف. الصيغ المدعومة: Excel (.xlsx) أو CSV."), 400
     names = [n for n, _ in sheets]
     if len(names) < 2:
-        return jsonify(error="الملف يحتوي ورقة واحدة فقط. يلزم ورقة للقبلي وأخرى للبعدي."), 400
+        return jsonify(error="يلزم اختباران: إما ملف واحد فيه ورقة للقبلي وأخرى "
+                             "للبعدي، أو ملفان منفصلان."), 400
 
     guess_pre, guess_post = guess_test_sheets(names)
-    sheet_pre = request.form.get("sheet_pre") or guess_pre
-    sheet_post = request.form.get("sheet_post") or guess_post
+    if post_file and post_file.filename:
+        # مع ملف بعدي منفصل تُتجاهل أسماء الأوراق المرسلة: الورقتان مصنوعتان هنا
+        sheet_pre, sheet_post = names[0], names[1]
+    else:
+        sheet_pre = request.form.get("sheet_pre") or guess_pre
+        sheet_post = request.form.get("sheet_post") or guess_post
     if not sheet_pre or not sheet_post:
         return jsonify(error="حددي ورقة الاختبار القبلي وورقة الاختبار البعدي.",
                        sheets=names), 400
@@ -1643,6 +1864,25 @@ def progress():
     post, note_post = one_sheet_frame(sheets, sheet_post, "البعدي")
     if post is None:
         return jsonify(error=note_post, sheets=names), 400
+
+    # الدرجة الكلية لكل اختبار: ما تُدخله المعلمة، وإلا ما يحمله تصدير Forms
+    by_name = dict(sheets)
+    total_pre = to_number(request.form.get("total_pre", ""))
+    total_post = to_number(request.form.get("total_post", ""))
+    for key, sheet_name in (("pre", sheet_pre), ("post", sheet_post)):
+        current = total_pre if key == "pre" else total_post
+        if current and current > 0:
+            continue
+        layout = forms_layout(by_name[sheet_name])
+        if layout is None:
+            continue
+        guessed = forms_total(layout, by_name[sheet_name])
+        if key == "pre":
+            total_pre = guessed
+        else:
+            total_post = guessed
+    if not total_pre or total_pre <= 0 or not total_post or total_post <= 0:
+        return jsonify(error="الدرجة الكلية لكل اختبار يجب أن تكون رقمًا أكبر من صفر."), 400
 
     for frame, total, label in ((pre, total_pre, "القبلي"), (post, total_post, "البعدي")):
         over = frame[frame["score"] > total]
@@ -1877,4 +2117,8 @@ def template():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
+    # للتطوير المحلي فقط؛ على الخادم يشغّل gunicorn التطبيق. وضع التنقيح يُفعَّل
+    # بمتغير بيئة صريح لأنه يفتح مصحح Werkzeug الذي ينفّذ كودًا عن بعد.
+    app.run(host="127.0.0.1",
+            port=int(os.environ.get("PORT", 5000)),
+            debug=os.environ.get("FLASK_DEBUG") == "1")

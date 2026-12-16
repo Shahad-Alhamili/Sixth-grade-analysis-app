@@ -4,5 +4,9 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    # مهلة أطول من الافتراضية (٣٠ ثانية) حتى لا يُقتل العامل أثناء معالجة ملف كبير
-    startCommand: gunicorn app:app --timeout 120 --graceful-timeout 120
+    # عاملان: قياس الذاكرة أظهر نحو ٩٦ ميجابايت لكل عامل، وخطة Starter تمنح ٥١٢.
+    # مهلة أطول من الافتراضية (٣٠ ثانية) حتى لا يُقتل العامل أثناء معالجة ملف كبير.
+    startCommand: >-
+      gunicorn app:app --workers 2 --timeout 120 --graceful-timeout 120
+      --access-logfile - --error-logfile -
+    healthCheckPath: /health
