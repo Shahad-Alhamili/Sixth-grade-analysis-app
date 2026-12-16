@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-نظام تحليل نتائج الاختبارات - ثيم وزارة التعليم
+نظام تحليل نتائج الاختبارات - أداة مستقلة
 -------------------------------------------------
 تطبيق Flask يقرأ ملف درجات (Excel/CSV)، يحسب النسب المئوية والتقديرات،
 ويرتب الطلاب على مستوى الفصل وعلى مستوى الصف، مع إحصائيات وتصدير للنتائج.
@@ -31,7 +31,7 @@ from openpyxl.utils import get_column_letter
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # الحد الأقصى لحجم الملف المرفوع: 10MB
 
-# التقديرات حسب نموذج تحليل النتائج المعتمد في وزارة التعليم
+# التقديرات حسب نموذج تحليل النتائج المعتمد في المدارس
 LEVEL_NAMES = ["ممتاز", "جيد جدًا", "جيد", "مقبول", "ضعيف"]
 DEFAULT_THRESHOLDS = (("t_excellent", 90), ("t_vgood", 80), ("t_good", 70), ("t_pass", 50))
 
@@ -91,7 +91,7 @@ def level_of(pct, thresholds):
 
 
 def level_ranges(thresholds, total):
-    """نطاق الدرجات الخام لكل تقدير، بالشكل المستخدم في نموذج الوزارة (مثال: 17.1 - 19)."""
+    """نطاق الدرجات الخام لكل تقدير، بالشكل المستخدم في النموذج الرسمي (مثال: 17.1 - 19)."""
     bounds = [round(t / 100 * total, 2) for t in thresholds]
     ranges = {}
     upper = total
@@ -435,7 +435,7 @@ LOGO_DIRS = ("static", ".")
 LOGO_EXTENSIONS = (".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif")
 # أسماء الملفات المقبولة لكل نوع صورة
 IMAGE_STEMS = {
-    "logo": ("logo",),                              # شعار وزارة التعليم
+    "logo": ("logo",),                              # شعار يظهر في الترويسة
     "emblem": ("emblem", "شعار", "نخلة"),            # شعار المملكة: النخلة والسيفان
     "flag": ("flag", "علم", "saudi-flag", "saudiflag"),  # علم المملكة
     "stamp": ("stamp", "ختم", "طبعة"),               # ختم المعلمة بجانب اسمها
@@ -559,7 +559,7 @@ def strip_background(path):
 def logo():
     """
     إرجاع صورة بخلفية شفافة حسب المسار:
-      /logo   شعار وزارة التعليم، يظهر في ترويسة التقرير والشهادات
+      /logo   شعار اختياري يظهر في ترويسة التقرير والشهادات
       /stamp  ختم المعلمة، يظهر بجانب اسمها في جميع الشهادات
       /emblem شعار المملكة (النخلة والسيفان)، يظهر في شهادات ثيم اليوم الوطني
       /flag   علم المملكة، يظهر بجوار الشعار في ثيم اليوم الوطني
@@ -947,6 +947,32 @@ def detail():
     kept = list({(normalize(e["name"]), normalize(e["class"])): e for e in students}.values())
     kept.sort(key=lambda e: (e["class"], -e["total"], e["name"]))
 
+    # كشف الطالبات اختياري: من فيه ولم تظهر في النموذج فهي غائبة عن الاختبار
+    absent, roster_review, roster_error = [], [], ""
+    roster_file = request.files.get("roster")
+    if roster_file and roster_file.filename:
+        try:
+            roster_df, errors, _ = build_dataset(read_sheets(roster_file), need_score=False)
+        except Exception:
+            roster_df, errors = pd.DataFrame(), ["تعذّرت قراءة كشف الطالبات."]
+        if roster_df.empty:
+            roster_error = errors[0] if errors else "كشف الطالبات لا يحتوي أسماء."
+        else:
+            taken = pd.DataFrame([{"name": e["name"], "class": e["class"]} for e in kept])
+            results, _used = match_students(roster_df, taken)
+            for item in results:
+                student = item["student"]
+                if item["match"] is None:
+                    absent.append({"name": clean_person(student["name"]),
+                                   "class": clean_person(student["class"])})
+                elif item["how"] in ("tokens", "fuzzy"):
+                    roster_review.append({
+                        "name": student["name"], "class": student["class"],
+                        "matched": taken.at[item["match"], "name"],
+                        "how": "ترتيب الكلمات مختلف" if item["how"] == "tokens"
+                               else "تشابه تقريبي في الكتابة"})
+            absent.sort(key=lambda e: (e["class"], e["name"]))
+
     return jsonify({
         "questions": [{"num": q["num"], "section": q["section"], "text": q["text"],
                        "short": q["short"], "label": q["label"],
@@ -960,6 +986,9 @@ def detail():
         "duplicates": dupes,
         "skipped_rows": skipped,
         "source_rows": len(body),
+        "absent": absent,
+        "roster_review": roster_review,
+        "roster_error": roster_error,
     })
 
 
@@ -1124,9 +1153,10 @@ def moe_export():
         if len(rows) > cap_q:
             return jsonify(error=f"ورقة {sheet} تتسع لـ{cap_q} سؤالًا، والمادة فيها "
                                  f"{len(rows)}."), 400
-    if len(students) > cap_s:
+    absent = payload.get("absent") or []
+    if len(students) + len(absent) > cap_s:
         return jsonify(error=f"القالب يتسع لـ{cap_s} طالبة، والملف فيه "
-                             f"{len(students)}."), 400
+                             f"{len(students) + len(absent)}."), 400
 
     meta = payload.get("meta") or {}
     wb = load_workbook(MOE_TEMPLATE)   # بلا data_only حتى تبقى الصيغ كما هي
@@ -1198,6 +1228,15 @@ def moe_export():
                 k = q.get("i")
                 marks.cell(row, MOE_SCORE_FIRST_COL + j).value = (
                     scores[k] if k is not None and k < len(scores) else None)
+        # الغائبات تُدرج بعد الحاضرات بحالة «غائب» وبلا درجات، ليحتسبهن القالب
+        for j, st in enumerate(absent):
+            row = MOE_STU_FIRST + len(students) + j
+            grade, section = split_class(st.get("class", ""))
+            marks.cell(row, 1).value = len(students) + j + 1
+            marks.cell(row, 3).value = st.get("name")
+            marks.cell(row, 4).value = grade or None
+            marks.cell(row, 5).value = section or None
+            marks.cell(row, 6).value = "غائب"
 
     buf = io.BytesIO()
     wb.save(buf)

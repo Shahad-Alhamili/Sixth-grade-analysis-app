@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>تحليل نتائج الاختبارات — وزارة التعليم</title>
+<title>تحليل نتائج الاختبارات</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Amiri:wght@400;700&family=El+Messiri:wght@400;500;600;700&family=Aref+Ruqaa:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -51,7 +51,7 @@
        background-size:28px 28px;background-position:-1px -1px}
   .wrap{width:min(1180px,94%);margin:0 auto}
   /* ===== واجهة الأداة =====
-     التقرير والشهادات تحتفظان بطابع نموذج الوزارة؛ أما الواجهة فهي أداة عمل:
+     التقرير والشهادات تحتفظان بطابع النماذج الرسمية؛ أما الواجهة فهي أداة عمل:
      حدود هادئة، والتركواز محجوز للإجراء الأساسي والحالة النشطة فقط. */
   .topstrip{height:4px;background:linear-gradient(90deg,var(--teal-deep),var(--teal) 45%,var(--gold) 75%,var(--coral))}
   header.app{background:var(--sheet);border-bottom:1px solid var(--line);padding:16px 0}
@@ -559,10 +559,10 @@
 <div class="topstrip"></div>
 <header class="app">
   <div class="wrap apphead">
-    <img src="/logo" alt="وزارة التعليم" onerror="this.remove()">
+    <img src="/logo" alt="" onerror="this.remove()">
     <div>
       <h1>تحليل نتائج الاختبارات</h1>
-      <p id="headSub">الصف السادس الابتدائي · الإدارة العامة للتعليم بمنطقة الرياض</p>
+      <p id="headSub">أداة مستقلة لتحليل نتائج الطالبات وإعداد تقاريرها وشهاداتها</p>
     </div>
     <div class="ops" aria-hidden="true"><span>+</span><span>−</span><span>×</span><span>÷</span></div>
   </div>
@@ -582,7 +582,10 @@
     <button class="mtab" data-pane="paneThanks"><span class="ic">★</span>شهادات الشكر</button>
     <div class="sep"></div>
     <div class="foot">بيانات المدرسة والمعلمة تُضبط مرة واحدة من الشريط أعلى الصفحة،
-      وتظهر في كل تقرير وشهادة.</div>
+      وتظهر في كل تقرير وشهادة.
+      <span style="display:block;margin-top:10px;padding-top:9px;border-top:1px solid var(--line);
+                   font-size:.68rem">أداة مستقلة، غير تابعة لوزارة التعليم
+        ولا لأي جهة رسمية. الملفات تُعالَج في الذاكرة ولا تُحفظ.</span></div>
   </nav>
 
   <div class="content">
@@ -961,12 +964,21 @@
         سؤال وإجابة كل طالبة، ويفصل المواد تلقائيًا حين يعود ترقيم الأسئلة إلى البداية،
         ثم يُخرج لكل طالبة نقاط قوتها ونقاط ضعفها، ولكل سؤال نسبة إتقانه في الصف.</p>
 
-      <div class="drop" id="dt_fileDrop" style="margin-top:18px">
-        <input type="file" id="dt_file" accept=".xlsx,.xls,.csv">
-        <div>ملف نتائج الاختبار
-          <span class="hint">تصدير Microsoft Forms: عمود «النقاط - ...» لكل سؤال</span>
+      <div class="worksplit" style="grid-template-columns:1fr 1fr;gap:16px;margin-top:18px">
+        <div class="drop" id="dt_fileDrop">
+          <input type="file" id="dt_file" accept=".xlsx,.xls,.csv">
+          <div>ملف نتائج الاختبار
+            <span class="hint">تصدير Microsoft Forms: عمود «النقاط - ...» لكل سؤال</span>
+          </div>
+          <div class="file" id="dt_fileName"></div>
         </div>
-        <div class="file" id="dt_fileName"></div>
+        <div class="drop" id="dt_rosterDrop">
+          <input type="file" id="dt_roster" accept=".xlsx,.xls,.csv">
+          <div>كشف الطالبات <span style="font-weight:500;color:var(--muted)">(اختياري)</span>
+            <span class="hint">أسماء الطالبات كاملات؛ من ليست في النموذج تُحتسب غائبة</span>
+          </div>
+          <div class="file" id="dt_rosterName"></div>
+        </div>
       </div>
 
       <div class="actions">
@@ -1136,7 +1148,7 @@ updateSettingsSummary();
 function reportHead(m){
   return `<div class="rhead">
     <div class="org">${esc(m.admin)}<br>${esc(m.school || '')}</div>
-    <div class="logo"><img src="/logo" alt="" onerror="this.remove()"><div class="wm">وزارة التعليم<small>Ministry of Education</small></div></div>
+    <div class="logo"><img src="/logo" alt="" onerror="this.remove()"></div>
     <div class="exam">${esc(m.exam || 'تحليل النتائج')}</div>
   </div>
   <div class="band"><span>تحليل نتائج اختبار مادة [${esc(m.subject)}]</span></div>`;
@@ -1531,7 +1543,7 @@ function medalCertHTML(entry, m, title){
     <div class="mdl-frame"></div>
     <div class="mdl-in">
       <div class="mdl-head">
-        <img src="/logo" alt="وزارة التعليم" onerror="this.remove()">
+        <img src="/logo" alt="" onerror="this.remove()">
         <div class="school">${esc(arabicDigits(m.admin))}<br>${esc(arabicDigits(m.school || ''))}</div>
       </div>
       ${medalSVG(t.key)}
@@ -1560,7 +1572,7 @@ function certFrame(theme, m, titleText, bodyHTML, decorStyle = 'study', bookTitl
     ${certDecor(national, decorStyle, bookTitles)}
     <div class="inner">
       <div class="org">
-        <img src="/logo" alt="وزارة التعليم" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'orgfallback',textContent:'وزارة التعليم'}))">
+        <img src="/logo" alt="" onerror="this.remove()">
         ${esc(arabicDigits(m.admin))}<br>${esc(arabicDigits(m.school || ''))}
       </div>
       ${national ? `<div class="natmarks">
@@ -2292,6 +2304,7 @@ const DT_WEAK = 50;   /* نسبة الإتقان التي يُعد ما دونه
 const DT_STRONG = 100;
 
 abDrop('dt_fileDrop', 'dt_file', 'dt_fileName');
+abDrop('dt_rosterDrop', 'dt_roster', 'dt_rosterName');
 function dtError(msg){ const e = $('dt_error'); e.textContent = msg; e.style.display = msg ? 'block' : 'none'; }
 
 const dtFileInput = $('dt_file'), dtFileOnChange = dtFileInput.onchange;
@@ -2302,7 +2315,9 @@ dtFileInput.onchange = async () => {
   if (!dtFileInput.files[0]) return;
   $('dt_status').textContent = 'جارٍ قراءة الملف…';
   try {
-    const fd = new FormData(); fd.append('file', dtFileInput.files[0]);
+    const fd = new FormData();
+    fd.append('file', dtFileInput.files[0]);
+    if ($('dt_roster').files[0]) fd.append('roster', $('dt_roster').files[0]);
     const res = await apiFetch('/detail', {method:'POST', body: fd},
                                m => $('dt_status').textContent = m);
     const json = await res.json();
@@ -2321,6 +2336,10 @@ dtFileInput.onchange = async () => {
       + json.duplicates.map(d => d.name).join('، '));
     if (json.skipped_rows.length) notes.push('صفوف بلا اسم طالبة فتُركت: '
       + json.skipped_rows.map(arabicDigits).join('، '));
+    if (json.roster_error) notes.push('كشف الطالبات: ' + json.roster_error);
+    else if (json.absent && json.absent.length)
+      notes.push(`${arabicDigits(json.absent.length)} طالبة في الكشف لم تؤدِّ الاختبار — `
+        + 'لا تدخل النسب، وتُكتب في ملف الوزارة بحالة «غائب».');
     $('dt_detect').textContent = notes.join('\n');
     $('dt_detect').classList.remove('hidden');
     $('dt_scope').innerHTML = '<option value="">جميع الفصول</option>'
@@ -2406,6 +2425,9 @@ function dtRenderMap(){
     el.addEventListener('input', () => { DT.questions[+el.dataset[attr]][field] = el.value; }));
   bind('ind', 'indicator'); bind('out', 'outcome'); bind('dom', 'domain');
 }
+$('dt_roster').addEventListener('change', () => {
+  if (dtFileInput.files[0]) dtFileInput.onchange();
+});
 $('dt_reset').onclick = () => {
   if (!DT) return;
   DT.questions.forEach(q => Object.assign(q, q.auto || {label: q.short}));
@@ -2469,7 +2491,7 @@ function dtCompute(){
                                  : 'مراجعة المؤشر وتعزيز التطبيق العملي'}));
   });
   return {questions: qs, students, classes, class_stats, plan,
-          sections, max_total,
+          sections, max_total, absent: DT.absent || [],
           overall: {count: students.length,
                     avg: round1(nums.reduce((a, b) => a + b, 0) / nums.length),
                     avg_pct: round1(students.reduce((a, s) => a + s.pct, 0) / students.length),
@@ -2578,6 +2600,16 @@ function dtRender(){
         <td>${esc(p.priority)}</td><td>${esc(p.indicator)}</td><td><b>${fmt(p.rate)}٪</b></td>
         <td>${arabicDigits(p.missing)}</td><td class="why">${esc(p.action)}</td></tr>`).join('')}
       </tbody></table></div>`;
+  }
+
+  if ((V.absent || []).length){
+    html += `<div class="clsblock"><h3>لم تؤدِّ الاختبار
+        <span class="cnt">${arabicDigits(V.absent.length)}</span></h3>
+      <p class="why">موجودات في كشف الطالبات وغير موجودات في النموذج. لا تدخل النسب
+        ولا المتوسطات، وتُكتب في ملف الوزارة بحالة «غائب».</p>
+      <table class="plain"><thead><tr><th>م</th><th>اسم الطالبة</th><th>الفصل</th></tr></thead>
+      <tbody>${V.absent.map((a, i) => `<tr><td>${arabicDigits(i + 1)}</td>
+        <td>${esc(a.name)}</td><td>${esc(a.class)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
   html += `<div class="clsblock"><h3>مصفوفة الإجابات</h3>
