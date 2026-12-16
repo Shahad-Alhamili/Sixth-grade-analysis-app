@@ -636,12 +636,19 @@
         </svg>
         <input type="file" id="file" accept=".xlsx,.xls,.csv">
         <div>اسحبي ملف الدرجات هنا
-          <span class="hint">أو اضغطي للاختيار — صيغة Excel أو CSV</span>
+          <span class="hint">تصدير Microsoft Forms أو ورقة فيها الاسم والفصل والدرجة</span>
         </div>
         <div class="file" id="fileName"></div>
       </div>
+      <div class="drop" id="gr_rosterDrop" style="margin-top:14px">
+        <input type="file" id="gr_roster" accept=".xlsx,.xls,.csv">
+        <div>كشف الطالبات <span style="font-weight:500;color:var(--muted)">(اختياري)</span>
+          <span class="hint">لتحديد من لم تؤدِّ الاختبار</span>
+        </div>
+        <div class="file" id="gr_rosterName"></div>
+      </div>
       <div class="sidefields">
-        <div><label>الدرجة الكلية <span style="font-weight:500;color:var(--muted)">(تُستنتج من ملف Forms)</span></label><input type="number" id="total" value="20" min="1" step="0.5"></div>
+        <div><label>الدرجة الكلية <span style="font-weight:500;color:var(--muted)">(تُستنتج تلقائيًا)</span></label><input type="number" id="total" min="1" step="0.5" placeholder="تُستنتج من الملف"></div>
         <div><label>حد المتابعة %</label><input type="number" id="support" value="60" min="0" max="100"></div>
       </div>
     </div>
@@ -702,6 +709,7 @@
         <select id="levelFilter"></select>
       </div>
       <div class="sheet-scroll"><div id="report"></div></div>
+      <div id="grAbsent" class="hidden no-print" style="margin-top:20px"></div>
     </section>
 
     <!-- ===================== التحاليل الإضافية ===================== -->
@@ -914,6 +922,14 @@
           <div class="file" id="pg_postName"></div>
         </div>
       </div>
+      <div class="drop" id="pg_rosterDrop" style="margin-top:14px">
+        <input type="file" id="pg_roster" accept=".xlsx,.xls,.csv">
+        <div>كشف الطالبات <span style="font-weight:500;color:var(--muted)">(اختياري)</span>
+          <span class="hint">لتحديد من لم تؤدِّ الاختبار</span>
+        </div>
+        <div class="file" id="pg_rosterName"></div>
+      </div>
+
 
       <div class="worksplit" id="pg_setup" style="grid-template-columns:1fr;margin-top:18px">
         <div class="sidefields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px">
@@ -1125,13 +1141,17 @@ fileInput.onchange = () => $('fileName').textContent = fileInput.files[0]?.name 
 ['dragenter','dragover'].forEach(e => drop.addEventListener(e, ev => {ev.preventDefault(); drop.classList.add('over')}));
 ['dragleave','drop'].forEach(e => drop.addEventListener(e, ev => {ev.preventDefault(); drop.classList.remove('over')}));
 drop.addEventListener('drop', ev => { fileInput.files = ev.dataTransfer.files; fileInput.onchange(); });
+abDrop('gr_rosterDrop', 'gr_roster', 'gr_rosterName');
 
 /* التحليل */
 $('run').onclick = async () => {
   $('error').style.display = 'none';
   if (!fileInput.files[0]) return showError('يجب رفع ملف الدرجات أولًا.');
+  // الدرجة الكلية تُستنتج من ملف Forms فقط؛ الورقة العادية تحتاجها مكتوبة
+  if (!$('total').value) $('total').placeholder = 'اكتبيها إن لم تُستنتج';
   const fd = new FormData();
   fd.append('file', fileInput.files[0]);
+  if ($('gr_roster').files[0]) fd.append('roster', $('gr_roster').files[0]);
   ['total','support','t_excellent','t_vgood','t_good','t_pass'].forEach(k => fd.append(k, $(k).value));
   $('loading').classList.remove('hidden');
   try {
@@ -1293,6 +1313,13 @@ function filteredRows(){
 function renderReport(){
   const m = meta();
   $('report').innerHTML = statsPage(m) + listPages(m, filteredRows());
+  // الغائبات تُعرض تحت التقرير، خارج صفحات الترتيب لأنها بلا درجات
+  const box = $('grAbsent');
+  if (box){
+    box.innerHTML = absentBlock(DATA.absent,
+      'موجودات في كشف الطالبات ولم تظهر في ملف الدرجات. لا تدخل المتوسطات ولا الترتيب.');
+    box.classList.toggle('hidden', !(DATA.absent && DATA.absent.length));
+  }
 }
 
 /* ---------------- الشهادات ---------------- */
@@ -1729,7 +1756,10 @@ function renderAnalyticsTables(){
     <div class="card"><b>${fmt(g.median)}٪</b><span>الوسيط</span></div>
     <div class="card"><b>${fmt(g.std)}</b><span>الانحراف المعياري</span></div>
     <div class="card"><b>${fmt(g.attainment)}٪</b><span>نسبة التحصيل</span></div>
-    <div class="card"><b>${fmt(g.pass_rate)}٪</b><span>نسبة الاجتياز</span></div>`;
+    <div class="card"><b>${fmt(g.pass_rate)}٪</b><span>نسبة الاجتياز</span></div>
+    ${DATA.absent && DATA.absent.length
+      ? `<div class="card"><b>${arabicDigits(DATA.absent.length)}</b><span>لم تؤدِّ الاختبار</span></div>`
+      : ''}`;
   $('tblClassStats').innerHTML = DATA.classes.map(c => { const s = DATA.class_stats[c];
     return `<tr><td>${esc(c)}</td><td>${s.count}</td><td>${fmt(s.avg)}</td><td class="${s.gap>=0?'gap-pos':'gap-neg'}">${s.gap>0?'+':''}${fmt(s.gap)}</td><td>${fmt(s.attainment)}</td><td>${fmt(s.pass_rate)}</td></tr>`}).join('');
   $('tblTop').innerHTML = DATA.top10.map(s=>`<tr><td>${s.rank_grade}</td><td>${esc(s.name)}</td><td>${esc(s.class)}</td><td>${fmt(s.pct)}</td></tr>`).join('');
@@ -2091,6 +2121,7 @@ const PG_DEFAULT_BODY =
 $('pg_text').value = PG_DEFAULT_BODY;
 
 abDrop('pg_fileDrop', 'pg_file', 'pg_fileName');
+abDrop('pg_rosterDrop', 'pg_roster', 'pg_rosterName');
 abDrop('pg_postDrop', 'pg_post', 'pg_postName');
 
 function pgError(msg){ const e = $('pg_error'); e.textContent = msg; e.style.display = msg ? 'block' : 'none'; }
@@ -2136,6 +2167,7 @@ $('pg_run').onclick = async () => {
     const fd = new FormData();
     fd.append('file', pgFileInput.files[0]);
     if ($('pg_post').files[0]) fd.append('file_post', $('pg_post').files[0]);
+    if ($('pg_roster').files[0]) fd.append('roster', $('pg_roster').files[0]);
     fd.append('sheet_pre', $('pg_sheetPre').value);
     fd.append('sheet_post', $('pg_sheetPost').value);
     fd.append('total_pre', $('pg_totalPre').value);
@@ -2163,6 +2195,17 @@ const pgNum = n => arabicDigits(n);
 /* صيغة العدد مع التمييز: ٣ طالبات، ١٢ طالبة */
 function pgCount(n, one = 'طالبة', few = 'طالبات'){
   return `${arabicDigits(n)} ${n >= 3 && n <= 10 ? few : one}`;
+}
+
+/* كتلة موحّدة لمن لم تؤدِّ الاختبار، تُعرض حين يُرفع كشف الطالبات */
+function absentBlock(list, why){
+  if (!list || !list.length) return '';
+  return `<div class="clsblock"><h3>لم تؤدِّ الاختبار
+      <span class="cnt">${arabicDigits(list.length)}</span></h3>
+    <p class="why">${esc(why)}</p>
+    <table class="plain"><thead><tr><th>م</th><th>اسم الطالبة</th><th>الفصل</th></tr></thead>
+    <tbody>${list.map((a, i) => `<tr><td>${arabicDigits(i + 1)}</td>
+      <td>${esc(a.name)}</td><td>${esc(a.class)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function pgRender(){
@@ -2229,6 +2272,9 @@ function pgRender(){
         <td><b>${pgSign(o.avg_gain)}</b></td></tr>
       </tbody></table></div>`;
   }
+
+  html += absentBlock(PG.absent, 'موجودات في كشف الطالبات ولم تؤدِّ أيًّا من '
+    + 'الاختبارين. لا تدخل النسب ولا المتوسطات.');
 
   const extras = [
     ['review', 'تطابق تقريبي يحتاج مراجعة',

@@ -368,6 +368,71 @@ def forms_total(layout, raw):
     return round(total, 2)
 
 
+def plain_question_layout(raw):
+    """
+    ورقة درجات عادية فيها عمود لكل سؤال: الاسم والفصل ثم أعمدة رقمية.
+    تُقبل إلى جانب تصدير Forms حتى تعمل الصفحة مع كشوف أُعدّت يدويًا.
+    ترجع مخططًا بالشكل نفسه الذي يرجعه forms_layout، أو None.
+    """
+    header_row, cols = detect_header(raw, ["name", "class"], required=("name",))
+    if header_row is None or "name" not in cols:
+        return None
+    headers = ["" if pd.isna(v) else str(v).strip() for v in raw.iloc[header_row]]
+    body = raw.iloc[header_row + 1:].reset_index(drop=True)
+    if body.empty:
+        return None
+    taken = {cols.get("name"), cols.get("class"), cols.get("score")}
+
+    questions = []
+    for i, head in enumerate(headers):
+        if i in taken or not head:
+            continue
+        column = pd.to_numeric(body.iloc[:, i], errors="coerce")
+        # عمود سؤال: أغلب خلاياه أرقام، وقيمه صغيرة (درجة سؤال لا مجموع)
+        filled = column.notna().sum()
+        if filled < max(1, len(body) * 0.6):
+            continue
+        top = column.max()
+        if pd.isna(top) or top <= 0 or top > 20:
+            continue
+        questions.append({"points_col": i, "answer_col": None, "base": head})
+    if len(questions) < 2:
+        return None
+    return {"headers": headers, "name_col": cols["name"], "class_col": cols.get("class"),
+            "school_col": None, "questions": questions, "header_row": header_row}
+
+
+def roster_absent(roster_file, present):
+    """
+    من في كشف الطالبات ولم تظهر في الملف المرفوع.
+    present: DataFrame بأعمدة name و class لمن أدّين الاختبار.
+    ترجع (الغائبات، ما يحتاج مراجعة، رسالة خطأ إن تعذّرت القراءة).
+    """
+    if not roster_file or not roster_file.filename:
+        return [], [], ""
+    try:
+        roster_df, errors, _ = build_dataset(read_sheets(roster_file), need_score=False)
+    except Exception:
+        return [], [], "تعذّرت قراءة كشف الطالبات."
+    if roster_df.empty:
+        return [], [], (errors[0] if errors else "كشف الطالبات لا يحتوي أسماء.")
+
+    absent, review = [], []
+    results, _used = match_students(roster_df, present)
+    for item in results:
+        student = item["student"]
+        if item["match"] is None:
+            absent.append({"name": clean_person(student["name"]),
+                           "class": clean_person(student["class"])})
+        elif item["how"] in ("tokens", "fuzzy"):
+            review.append({"name": student["name"], "class": student["class"],
+                           "matched": present.at[item["match"], "name"],
+                           "how": "ترتيب الكلمات مختلف" if item["how"] == "tokens"
+                                  else "تشابه تقريبي في الكتابة"})
+    absent.sort(key=lambda e: (e["class"], e["name"]))
+    return absent, review, ""
+
+
 def build_dataset(sheets, need_score=True, class_fallback=None):
     """
     دمج أوراق الملف في جدول واحد بالأعمدة: name, class, score.
@@ -1006,11 +1071,16 @@ def detail():
     raw = sheets[0][1]
     # الكشف نفسه المستعمل في بقية الصفحات، فلا تتفرع قراءة Forms في موضعين
     layout = forms_layout(raw)
+    source = "تصدير Microsoft Forms"
     if layout is None:
-        return jsonify(error="هذا ليس تصدير Microsoft Forms. يُتوقع عمود «النقاط - ...» "
-                             "لكل سؤال وسؤال عنوانه «اسم الطالب»."), 400
+        layout = plain_question_layout(raw)
+        source = "ورقة درجات بعمود لكل سؤال"
+    if layout is None:
+        return jsonify(error="لم يُعثر على أعمدة أسئلة. يُقبل شكلان: تصدير Microsoft "
+                             "Forms (عمود «النقاط - ...» لكل سؤال)، أو ورقة فيها اسم "
+                             "الطالبة والفصل ثم عمود لكل سؤال."), 400
     headers = layout["headers"]
-    body = raw.iloc[1:].reset_index(drop=True)
+    body = raw.iloc[layout.get("header_row", 0) + 1:].reset_index(drop=True)
     name_col, class_col = layout["name_col"], layout["class_col"]
 
     questions = []
@@ -1093,31 +1163,9 @@ def detail():
     kept = list({(normalize(e["name"]), normalize(e["class"])): e for e in students}.values())
     kept.sort(key=lambda e: (e["class"], -e["total"], e["name"]))
 
-    # كشف الطالبات اختياري: من فيه ولم تظهر في النموذج فهي غائبة عن الاختبار
-    absent, roster_review, roster_error = [], [], ""
-    roster_file = request.files.get("roster")
-    if roster_file and roster_file.filename:
-        try:
-            roster_df, errors, _ = build_dataset(read_sheets(roster_file), need_score=False)
-        except Exception:
-            roster_df, errors = pd.DataFrame(), ["تعذّرت قراءة كشف الطالبات."]
-        if roster_df.empty:
-            roster_error = errors[0] if errors else "كشف الطالبات لا يحتوي أسماء."
-        else:
-            taken = pd.DataFrame([{"name": e["name"], "class": e["class"]} for e in kept])
-            results, _used = match_students(roster_df, taken)
-            for item in results:
-                student = item["student"]
-                if item["match"] is None:
-                    absent.append({"name": clean_person(student["name"]),
-                                   "class": clean_person(student["class"])})
-                elif item["how"] in ("tokens", "fuzzy"):
-                    roster_review.append({
-                        "name": student["name"], "class": student["class"],
-                        "matched": taken.at[item["match"], "name"],
-                        "how": "ترتيب الكلمات مختلف" if item["how"] == "tokens"
-                               else "تشابه تقريبي في الكتابة"})
-            absent.sort(key=lambda e: (e["class"], e["name"]))
+    # كشف الطالبات اختياري: من فيه ولم تظهر في الملف فهي غائبة عن الاختبار
+    present = pd.DataFrame([{"name": e["name"], "class": e["class"]} for e in kept])
+    absent, roster_review, roster_error = roster_absent(request.files.get("roster"), present)
 
     return jsonify({
         "questions": [{"num": q["num"], "section": q["section"], "text": q["text"],
@@ -1132,6 +1180,7 @@ def detail():
         "duplicates": dupes,
         "skipped_rows": skipped,
         "source_rows": len(body),
+        "source": source,
         "absent": absent,
         "roster_review": roster_review,
         "roster_error": roster_error,
@@ -1490,7 +1539,9 @@ def analyze():
     if (not total or total <= 0) and detected_total:
         total = detected_total
     if not total or total <= 0:
-        return jsonify(error="الدرجة الكلية يجب أن تكون رقمًا أكبر من صفر."), 400
+        return jsonify(error="لم تُستنتج الدرجة الكلية من الملف. إن كان الملف تصدير "
+                             "Microsoft Forms فتأكدي من وجود أعمدة «النقاط - ...»، "
+                             "وإلا فاكتبي الدرجة الكلية في خانتها ثم أعيدي التحليل."), 400
 
     data, errors, notes = build_dataset(sheets)
     if data.empty:
@@ -1507,6 +1558,10 @@ def analyze():
     if not over.empty:
         return jsonify(error=f"يوجد {len(over)} طالب درجته أعلى من الدرجة الكلية ({total:g})، "
                              f"مثال: {over.iloc[0]['name']} = {over.iloc[0]['score']:g}."), 400
+
+    # كشف الطالبات اختياري: الغائبات تُعرض ولا تدخل المتوسطات ولا الترتيب
+    absent, roster_review, roster_error = roster_absent(
+        request.files.get("roster"), data[["name", "class"]].reset_index(drop=True))
 
     # الحسابات الأساسية
     data["pct"] = (data["score"] / total * 100).round(2)
@@ -1546,6 +1601,9 @@ def analyze():
     return jsonify({
         "total": total,
         "detected_total": detected_total,
+        "absent": absent,
+        "roster_review": roster_review,
+        "roster_error": roster_error,
         "thresholds": thresholds,
         "ranges": level_ranges(thresholds, total),
         "support_threshold": support_threshold,
@@ -1937,6 +1995,10 @@ def progress():
                     "score": round(float(post.at[i, "score"]), 2)}
                    for i in post.index if i not in used]
 
+    # كشف الطالبات اختياري: من لم تؤدِّ أيًّا من الاختبارين
+    sat = pd.concat([pre[["name", "class"]], post[["name", "class"]]]).reset_index(drop=True)
+    absent, roster_review, roster_error = roster_absent(request.files.get("roster"), sat)
+
     if not students:
         return jsonify(error="لم تتطابق أي طالبة بين الورقتين. تأكدي من اختيار الورقتين "
                              "الصحيحتين ومن تقارب كتابة الأسماء."), 400
@@ -1985,6 +2047,9 @@ def progress():
         "review": review,
         "missing_post": missing_post,
         "missing_pre": missing_pre,
+        "absent": absent,
+        "roster_review": roster_review,
+        "roster_error": roster_error,
         "detection": [n for n in (note_pre, note_post) if n],
     })
 
