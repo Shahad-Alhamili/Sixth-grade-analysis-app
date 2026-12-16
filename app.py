@@ -422,11 +422,12 @@ def roster_absent(roster_file, present):
     for item in results:
         student = item["student"]
         if item["match"] is None:
-            absent.append({"name": clean_person(student["name"]),
+            absent.append({"name": short_name(student["name"]),
                            "class": clean_person(student["class"])})
         elif item["how"] in ("tokens", "fuzzy"):
-            review.append({"name": student["name"], "class": student["class"],
-                           "matched": present.at[item["match"], "name"],
+            review.append({"name": short_name(student["name"]),
+                           "class": clean_person(student["class"]),
+                           "matched": short_name(present.at[item["match"], "name"]),
                            "how": "ترتيب الكلمات مختلف" if item["how"] == "tokens"
                                   else "تشابه تقريبي في الكتابة"})
     absent.sort(key=lambda e: (e["class"], e["name"]))
@@ -520,8 +521,21 @@ def name_key(name):
     """مفتاح مقارنة للاسم: توحيد الحروف، إزالة الرموز وكلمات النسب، وضغط المسافات."""
     text = normalize(name)
     text = re.sub(r"[^\w\s]", " ", text)
+    # «عبد الرحمن» و«عبدالرحمن» اسم واحد: وصلهما حتى يتطابق عدد الكلمات
+    text = re.sub(r"\bعبد\s+(?=\w)", "عبد", text)
     parts = [w for w in text.split() if w and w not in NAME_FILLERS]
     return " ".join(parts)
+
+
+def short_name(name, parts=3):
+    """
+    الاسم للعرض: الاسم الأول ثم الأوسط ثم اسم العائلة.
+    الكشوف تُكتب بالاسم الرباعي والتقارير تُقرأ بالثلاثي، فيُختصر ليتسق معها.
+    """
+    words = [w for w in clean_person(name).split() if w not in NAME_FILLERS]
+    if len(words) <= parts:
+        return " ".join(words)
+    return " ".join(words[:parts - 1] + [words[-1]])
 
 
 def class_key(value):
@@ -610,11 +624,15 @@ def match_students(roster, grades):
 
     ترجع (قائمة نتائج الكشف، مجموعة فهارس صفوف الدرجات المستخدمة).
     """
-    by_key, by_tokens = {}, {}
+    by_key, by_tokens, by_ends = {}, {}, {}
     for idx, row in grades.iterrows():
         key = name_key(row["name"])
         by_key.setdefault(key, []).append(idx)
-        by_tokens.setdefault(frozenset(key.split()), []).append(idx)
+        words = key.split()
+        by_tokens.setdefault(frozenset(words), []).append(idx)
+        if len(words) >= 2:
+            # الاسم الأول واسم العائلة ثابتان؛ ما بينهما يُختصر أو يُسقط
+            by_ends.setdefault((words[0], words[-1]), []).append(idx)
 
     results, used = [], set()
 
@@ -635,9 +653,23 @@ def match_students(roster, grades):
         if key in by_key:
             match, how = pick(by_key[key], cls), "exact"
         else:
-            tokens = frozenset(key.split())
+            words = key.split()
+            tokens = frozenset(words)
+            ends = (words[0], words[-1]) if len(words) >= 2 else None
+
             if tokens and tokens in by_tokens:
                 match, how = pick(by_tokens[tokens], cls), "tokens"
+            elif ends in by_ends:
+                # نفس الاسم الأول والعائلة: يُقبل إن كان الأقصر داخل الأطول بترتيبه
+                nested = [i for i in by_ends[ends]
+                          if is_subsequence(words, name_key(grades.at[i, "name"]).split())
+                          or is_subsequence(name_key(grades.at[i, "name"]).split(), words)]
+                if nested:
+                    match = pick(nested, cls)
+                    # اثنتان تشتركان في الطرفين وتختلفان في الأوسط: اجتهاد يُراجع
+                    how = "nested" if len(nested) == 1 else "tokens"
+                else:
+                    match, how = pick(by_ends[ends], cls), "fuzzy"
             else:
                 best, ratio = None, 0.0
                 for cand_key, idxs in by_key.items():
