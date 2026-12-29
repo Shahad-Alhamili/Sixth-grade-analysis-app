@@ -283,6 +283,28 @@
   .tag{font-size:.64rem;font-weight:700;padding:1px 6px;border-radius:99px;white-space:nowrap}
   .tag.ok{background:var(--teal-soft);color:var(--teal-deep)}
   .tag.guess{background:#FDF0E2;color:#A1630F}
+  .tag.flat{background:#EEF2F1;color:var(--muted)}
+  .tag.bad{background:#FDECEC;color:var(--red)}
+  /* شريطا المقارنة داخل جدول المهارات: الفاتح الأول والغامق الثاني */
+  .twin{display:flex;flex-direction:column;gap:3px;min-width:104px}
+  .twin i{display:block;height:7px;border-radius:99px;background:#E6EDEB;position:relative}
+  .twin i s{position:absolute;inset-inline-start:0;top:0;bottom:0;display:block;
+            border-radius:99px;text-decoration:none}
+  .twin i.a s{background:#BFD2CD}
+  .twin i.b s{background:var(--teal)}
+  table.plain.skills td.skname{text-align:right;font-weight:600}
+  /* أعمدة توزيع الطالبات حسب مقدار التحسن */
+  .dist{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;align-items:end;
+        padding:14px 6px 0;border-bottom:1px solid var(--line)}
+  .dist div{text-align:center}
+  .dist i{display:block;margin:0 auto;width:60%;border-radius:7px 7px 0 0;background:var(--teal)}
+  .dist i.w{background:#BFD2CD}
+  .dist i.d{background:var(--coral)}
+  .dist b{display:block;font-size:.9rem;font-weight:700;color:var(--teal-deep);margin-bottom:4px}
+  .dist span{display:block;font-size:.74rem;color:var(--muted);padding-top:7px;line-height:1.4}
+  ul.plan{margin:6px 0 0;padding-inline-start:20px;font-size:.87rem}
+  ul.plan li{margin-bottom:6px}
+  ul.plan b{color:var(--teal-deep)}
   .official{grid-column:1/-1;margin:2px 0 6px}
   .official summary{list-style:none;cursor:pointer;font-size:.76rem;color:var(--muted);
                     font-weight:600;padding:3px 0}
@@ -582,7 +604,7 @@
     <div class="grp">التحليل</div>
     <button class="mtab active" data-pane="paneGrades"><span class="ic">٪</span>تحليل الدرجات</button>
     <button class="mtab" data-pane="paneDetail"><span class="ic">؟</span>التحليل التفصيلي</button>
-    <button class="mtab" data-pane="paneProgress"><span class="ic">Δ</span>قياس التحسن</button>
+    <button class="mtab" data-pane="paneProgress"><span class="ic">Δ</span>قياس أثر التحسن</button>
     <button class="mtab" data-pane="paneAbsent"><span class="ic">!</span>من لم تختبر</button>
     <div class="sep"></div>
     <div class="grp">الشهادات</div>
@@ -900,24 +922,41 @@
   <div id="paneProgress" class="hidden">
 
     <section class="panel">
-      <h2><span class="op">Δ</span><span>الاختبار القبلي والبعدي</span></h2>
-      <p class="lead">يُرفع ملف واحد فيه ورقة لدرجات الاختبار القبلي وورقة لدرجات البعدي،
-        فتُطابَق الأسماء بين الورقتين ويُحسب مقدار التحسن لكل طالبة ونسبته وتغيّر تقديرها.
-        لا يلزم أن تتساوى الدرجة الكلية للاختبارين؛ المقارنة تجري بالنسب المئوية.</p>
+      <h2><span class="op">Δ</span><span>قياس أثر التحسن بالمهارات</span></h2>
+      <p class="lead">يُرفع ملفان مستقلان — ملف لكل اختبار — فتُقارَن كل مهارة على حدة لا
+        الدرجة الكلية وحدها. تُطابَق المهارة بنصّ المؤشر لا برقم السؤال، فيبقى القياس
+        صحيحًا ولو اختلف ترتيب الأسئلة أو صياغتها. لا يلزم تساوي الدرجة الكلية.</p>
+
+      <div class="sidefields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:4px">
+        <div><label>تسمية الفترتين</label>
+          <select id="pg_naming">
+            <option value="القبلي|البعدي" selected>اختبار قبلي / اختبار بعدي</option>
+            <option value="الفترة الأولى|الفترة الثانية">الفترة الأولى / الفترة الثانية</option>
+            <option value="الفصل الأول|الفصل الثاني">الفصل الأول / الفصل الثاني</option>
+            <option value="custom">تسمية أكتبها بنفسي…</option>
+          </select>
+        </div>
+        <div><label>حد إتقان المهارة %</label>
+          <input type="number" id="pg_mastery" min="1" max="100" step="any" value="80"></div>
+      </div>
+      <div class="sidefields hidden" id="pg_customNames"
+           style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px">
+        <div><label>اسم الاختبار الأول</label><input type="text" id="pg_labelPre" placeholder="مثال: اختبار الوحدة الثالثة"></div>
+        <div><label>اسم الاختبار الثاني</label><input type="text" id="pg_labelPost" placeholder="مثال: اختبار الوحدة الخامسة"></div>
+      </div>
 
       <div class="worksplit" style="grid-template-columns:1fr 1fr;gap:16px;margin-top:18px">
         <div class="drop" id="pg_fileDrop">
           <input type="file" id="pg_file" accept=".xlsx,.xls,.csv">
-          <div>ملف الاختبار القبلي
-            <span class="hint">تصدير Forms، أو ملف فيه ورقتا القبلي والبعدي معًا</span>
+          <div><span id="pg_dropPre">ملف الاختبار القبلي</span>
+            <span class="hint">تصدير Microsoft Forms أو ورقة بعمود لكل سؤال</span>
           </div>
           <div class="file" id="pg_fileName"></div>
         </div>
         <div class="drop" id="pg_postDrop">
           <input type="file" id="pg_post" accept=".xlsx,.xls,.csv">
-          <div>ملف الاختبار البعدي
-            <span style="font-weight:500;color:var(--muted)">(إن كان منفصلًا)</span>
-            <span class="hint">يُترك فارغًا حين يكون الاختباران في ملف واحد</span>
+          <div><span id="pg_dropPost">ملف الاختبار البعدي</span>
+            <span class="hint">نفس المهارات، ولو اختلفت صياغة الأسئلة</span>
           </div>
           <div class="file" id="pg_postName"></div>
         </div>
@@ -925,7 +964,7 @@
       <div class="drop" id="pg_rosterDrop" style="margin-top:14px">
         <input type="file" id="pg_roster" accept=".xlsx,.xls,.csv">
         <div>كشف الطالبات <span style="font-weight:500;color:var(--muted)">(اختياري)</span>
-          <span class="hint">لتحديد من لم تؤدِّ الاختبار</span>
+          <span class="hint">لتحديد من لم تؤدِّ أحد الاختبارين</span>
         </div>
         <div class="file" id="pg_rosterName"></div>
       </div>
@@ -933,15 +972,15 @@
 
       <div class="worksplit" id="pg_setup" style="grid-template-columns:1fr;margin-top:18px">
         <div class="sidefields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px">
-          <div><label>ورقة الاختبار القبلي</label><select id="pg_sheetPre"></select></div>
-          <div><label>الدرجة الكلية للقبلي</label><input type="number" id="pg_totalPre" min="1" step="any" placeholder="تُستنتج تلقائيًا"></div>
-          <div><label>ورقة الاختبار البعدي</label><select id="pg_sheetPost"></select></div>
-          <div><label>الدرجة الكلية للبعدي</label><input type="number" id="pg_totalPost" min="1" step="any" placeholder="تُستنتج تلقائيًا"></div>
+          <div><label><span id="pg_lblSheetPre">ورقة الاختبار القبلي</span></label><select id="pg_sheetPre"></select></div>
+          <div><label><span id="pg_lblTotalPre">الدرجة الكلية للقبلي</span></label><input type="number" id="pg_totalPre" min="1" step="any" placeholder="تُستنتج تلقائيًا"></div>
+          <div><label><span id="pg_lblSheetPost">ورقة الاختبار البعدي</span></label><select id="pg_sheetPost"></select></div>
+          <div><label><span id="pg_lblTotalPost">الدرجة الكلية للبعدي</span></label><input type="number" id="pg_totalPost" min="1" step="any" placeholder="تُستنتج تلقائيًا"></div>
         </div>
       </div>
 
       <div class="actions">
-        <button class="btn-primary" id="pg_run">قياس التحسن</button>
+        <button class="btn-primary" id="pg_run">قِس أثر التحسن</button>
         <button class="btn-ghost hidden" id="pg_excel">تصدير Excel</button>
         <button class="btn-ghost hidden" id="pg_print">طباعة التقرير</button>
         <span class="note" id="pg_status"></span>
@@ -2155,9 +2194,35 @@ pgFileInput.onchange = async () => {
   finally { $('pg_status').textContent = ''; }
 };
 
+/* تسمية الفترتين تنعكس على كل نص في الصفحة، لأن «قبلي/بعدي» لا تناسب كل استعمال */
+function pgLabels(){
+  const v = $('pg_naming').value;
+  if (v === 'custom')
+    return [$('pg_labelPre').value.trim() || 'الأول', $('pg_labelPost').value.trim() || 'الثاني'];
+  const parts = v.split('|');
+  return [parts[0], parts[1]];
+}
+function pgSyncLabels(){
+  const custom = $('pg_naming').value === 'custom';
+  $('pg_customNames').classList.toggle('hidden', !custom);
+  const [a, b] = pgLabels();
+  $('pg_dropPre').textContent = `ملف اختبار ${a}`;
+  $('pg_dropPost').textContent = `ملف اختبار ${b}`;
+  $('pg_lblSheetPre').textContent = `ورقة اختبار ${a}`;
+  $('pg_lblSheetPost').textContent = `ورقة اختبار ${b}`;
+  $('pg_lblTotalPre').textContent = `الدرجة الكلية — ${a}`;
+  $('pg_lblTotalPost').textContent = `الدرجة الكلية — ${b}`;
+}
+$('pg_naming').onchange = pgSyncLabels;
+['pg_labelPre','pg_labelPost'].forEach(k => $(k).oninput = pgSyncLabels);
+pgSyncLabels();
+
 $('pg_run').onclick = async () => {
   pgError('');
-  if (!pgFileInput.files[0]) return pgError('ارفعي ملف الاختبارين أولًا.');
+  if (!pgFileInput.files[0]) return pgError('ارفعي ملف الاختبار الأول أولًا.');
+  if (!$('pg_post').files[0] && !($('pg_sheetPre').value && $('pg_sheetPost').value
+      && $('pg_sheetPre').value !== $('pg_sheetPost').value))
+    return pgError('ارفعي ملفًا لكل اختبار — ملفان مستقلان لا ورقتان في ملف واحد.');
   if (!$('pg_post').files[0] && $('pg_sheetPre').value
       && $('pg_sheetPre').value === $('pg_sheetPost').value)
     return pgError('اختاري ورقتين مختلفتين للقبلي والبعدي، أو ارفعي ملفًا منفصلًا للبعدي.');
@@ -2172,6 +2237,10 @@ $('pg_run').onclick = async () => {
     fd.append('sheet_post', $('pg_sheetPost').value);
     fd.append('total_pre', $('pg_totalPre').value);
     fd.append('total_post', $('pg_totalPost').value);
+    const [labelPre, labelPost] = pgLabels();
+    fd.append('label_pre', labelPre);
+    fd.append('label_post', labelPost);
+    fd.append('mastery', $('pg_mastery').value);
     ['t_excellent','t_vgood','t_good','t_pass'].forEach(k => { if ($(k)) fd.append(k, $(k).value); });
     const res = await apiFetch('/progress', {method:'POST', body: fd},
                                m => $('pg_status').textContent = m);
@@ -2208,6 +2277,75 @@ function absentBlock(list, why){
       <td>${esc(a.name)}</td><td>${esc(a.class)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
+/* أثر التحسن لكل مهارة: شريطان متجاوران وفرق بالنقاط المئوية وحجم أثر وحكم */
+function pgSkillsBlock(){
+  if (PG.skills_note) return `<div class="clsblock"><p class="why">${esc(PG.skills_note)}</p></div>`;
+  if (!PG.skills || !PG.skills.length) return '';
+  const tagOf = v => v === 'تحسّن قوي' ? 'ok' : v === 'تحسّن طفيف' ? 'guess'
+                   : v === 'تراجع' ? 'bad' : 'flat';
+  const rows = PG.skills.map((k, i) => `<tr>
+    <td>${pgNum(i + 1)}</td>
+    <td class="skname">${esc(k.label)}${k.official ? ' <span class="tag ok">رسمي</span>' : ''}</td>
+    <td><span class="twin"><i class="a"><s style="width:${k.pre_pct}%"></s></i>
+        <i class="b"><s style="width:${k.post_pct}%"></s></i></span></td>
+    <td>${fmt(k.pre_pct)}٪</td><td>${fmt(k.post_pct)}٪</td>
+    <td><b>${pgSign(k.diff)}</b></td>
+    <td>${k.effect === null ? '—' : fmt(k.effect)}</td>
+    <td>${pgNum(k.mastered)} / ${pgNum(k.count)}</td>
+    <td><span class="tag ${tagOf(k.verdict)}">${esc(k.verdict)}</span></td></tr>`).join('');
+
+  let out = `<div class="clsblock"><h3>أثر التحسن حسب المهارة
+      <span class="cnt">${pgNum(PG.skills.length)}</span></h3>
+    <p class="why">الشريط الفاتح ${esc(PG.label_pre)} والغامق ${esc(PG.label_post)}.
+      «أتقنّها» عدد من بلغن حد الإتقان (${fmt(PG.mastery)}٪) في اختبار ${esc(PG.label_post)}.
+      حجم الأثر: ٠٫٢ صغير، ٠٫٥ متوسط، ٠٫٨ كبير.</p>
+    <table class="plain skills"><thead><tr><th>م</th><th>المهارة</th>
+      <th>${esc(PG.label_pre)} ← ${esc(PG.label_post)}</th>
+      <th>${esc(PG.label_pre)}</th><th>${esc(PG.label_post)}</th>
+      <th>الفرق</th><th>حجم الأثر</th><th>أتقنّها</th><th>الحكم</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+
+  if (PG.skills_unmatched && PG.skills_unmatched.length){
+    out += `<div class="clsblock"><h3>مهارات لم تُطابَق بين الاختبارين
+        <span class="cnt">${pgNum(PG.skills_unmatched.length)}</span></h3>
+      <p class="why">وردت في اختبار واحد فقط، أو اختلفت صياغتها كثيرًا فلم تُربط.
+        لا تدخل جدول الأثر أعلاه.</p>
+      <table class="plain"><thead><tr><th>الاختبار</th><th>المهارة</th><th>نص السؤال</th></tr></thead>
+      <tbody>${PG.skills_unmatched.map(u => `<tr>
+        <td>${esc(u.side === 'pre' ? PG.label_pre : PG.label_post)}</td>
+        <td>${esc(u.label)}</td><td class="why">${esc(u.text)}</td></tr>`).join('')}</tbody>
+      </table></div>`;
+  }
+  return out;
+}
+
+function pgDistBlock(){
+  const d = PG.distribution;
+  if (!d || !d.length) return '';
+  const top = Math.max(...d.map(b => b.count)) || 1;
+  return `<div class="clsblock"><h3>توزيع الطالبات حسب مقدار التحسن</h3>
+    <div class="dist">${d.map((b, i) => `<div><b>${pgNum(b.count)}</b>
+      <i class="${i === 0 ? 'd' : i === 1 ? 'w' : ''}"
+         style="height:${Math.round(b.count / top * 120) + 4}px"></i>
+      <span>${esc(b.label)}</span></div>`).join('')}</div></div>`;
+}
+
+function pgPlanBlock(){
+  if (!PG.skills || !PG.skills.length) return '';
+  const stuck = PG.skills.filter(k => k.verdict === 'ثبات' || k.verdict === 'تراجع');
+  const held = PG.students.filter(s => s.gain <= 3).length;
+  if (!stuck.length && !held) return '';
+  const items = stuck.map(k => `<li><b>${esc(k.label)}:</b> ${esc(k.verdict)} عند
+      ${fmt(k.post_pct)}٪، أتقنتها ${pgNum(k.mastered)} من ${pgNum(k.count)} طالبة —
+      ${k.verdict === 'تراجع'
+        ? 'التراجع بعد إتقان سابق يرجّح النسيان لا صعوبة المهارة، فمراجعة قصيرة تكفي.'
+        : 'ضعف ثابت يحتاج معالجة بأسلوب مختلف لا إعادة الشرح نفسه.'}</li>`).join('');
+  const tail = held ? `<li><b>${pgNum(held)} طالبة</b> ثبتن أو تراجَعن في الدرجة الكلية —
+      كشف بأسمائهن في ورقة «متابعة فردية» من ملف الإكسل.</li>` : '';
+  return `<div class="clsblock"><h3>ما يحتاج معالجة</h3>
+    <ul class="plan">${items}${tail}</ul></div>`;
+}
+
 function pgRender(){
   const o = PG.overall;
   $('pg_cards').innerHTML = `
@@ -2217,7 +2355,10 @@ function pgRender(){
     <div class="card"><b>${pgNum(o.declined)}</b><span>تراجع مستواها</span></div>
     <div class="card"><b>${pgNum(o.level_up)}</b><span>ارتفع تقديرها</span></div>
     <div class="card"><b>${pgSign(o.avg_gain)}</b><span>متوسط التحسن (نقطة مئوية)</span></div>
-    <div class="card"><b>${fmt(o.avg_pre)}٪ ← ${fmt(o.avg_post)}٪</b><span>متوسط النسبة</span></div>`;
+    <div class="card"><b>${fmt(o.avg_pre)}٪ ← ${fmt(o.avg_post)}٪</b><span>متوسط النسبة</span></div>
+    ${PG.skills && PG.skills.length
+      ? `<div class="card"><b>${pgNum(PG.skills.filter(k => k.diff >= 4).length)} / ${pgNum(PG.skills.length)}</b><span>مهارات تحسّنت</span></div>`
+      : ''}`;
 
   if (typeof Chart === 'undefined' || !chartReady('pg_chart')){
     chartFallback('pg_chart');
@@ -2225,11 +2366,11 @@ function pgRender(){
     makeChart('pg_chart', {
       type: 'bar',
       data: {labels: PG.levels, datasets: [
-        {label: 'قبل', data: PG.levels.map(l => o.levels_pre[l]), backgroundColor: '#C9B8E8'},
-        {label: 'بعد', data: PG.levels.map(l => o.levels_post[l]), backgroundColor: '#1E9E8A'},
+        {label: PG.label_pre, data: PG.levels.map(l => o.levels_pre[l]), backgroundColor: '#C9B8E8'},
+        {label: PG.label_post, data: PG.levels.map(l => o.levels_post[l]), backgroundColor: '#1E9E8A'},
       ]},
       options: {responsive:true, maintainAspectRatio:false,
-        plugins:{legend:{position:'bottom'}, title:{display:true, text:'توزيع التقديرات قبل الاختبار البعدي وبعده'}},
+        plugins:{legend:{position:'bottom'}, title:{display:true, text:`توزيع التقديرات في اختبار ${PG.label_pre} و${PG.label_post}`}},
         scales:{y:{beginAtZero:true, ticks:{precision:0}}}},
     });
   }
@@ -2243,14 +2384,22 @@ function pgRender(){
     <td><b>${pgSign(s.gain)}</b></td>
     <td>${s.gain_rel === null ? '—' : pgSign(s.gain_rel) + '٪'}</td>
     <td>${esc(s.level_pre)} ← ${esc(s.level_post)}</td>
+    ${hasSkills ? `<td class="why">${esc(s.best_skill || '—')}</td>
+                   <td class="why">${esc(s.weak_skill || '—')}</td>` : ''}
     <td class="why">${esc(s.status)}${s.level_up > 0 ? ' — ارتفع التقدير' : ''}</td></tr>`;
 
+  const hasSkills = !!(PG.skills && PG.skills.length);
   const head = `<thead><tr><th>م</th><th>اسم الطالبة</th><th>الفصل</th>
-    <th>درجة القبلي</th><th>نسبته</th><th>درجة البعدي</th><th>نسبته</th>
+    <th>درجة ${esc(PG.label_pre)}</th><th>نسبته</th>
+    <th>درجة ${esc(PG.label_post)}</th><th>نسبته</th>
     ${sameTotal ? '<th>فرق الدرجات</th>' : ''}
-    <th>مقدار التحسن</th><th>نسبة التحسن</th><th>التقدير</th><th>الحالة</th></tr></thead>`;
+    <th>مقدار التحسن</th><th>نسبة التحسن</th><th>التقدير</th>
+    ${hasSkills ? '<th>أكثر مهارة تحسّنت</th><th>ما زالت تحتاج</th>' : ''}
+    <th>الحالة</th></tr></thead>`;
 
-  let html = `<div class="clsblock"><h3>كل الطالبات مرتبات حسب مقدار التحسن
+  let html = pgSkillsBlock() + pgDistBlock() + pgPlanBlock();
+
+  html += `<div class="clsblock"><h3>كل الطالبات مرتبات حسب مقدار التحسن
       <span class="cnt">${pgNum(PG.students.length)}</span></h3>
     <p class="why">مقدار التحسن بالنقطة المئوية (الفرق بين نسبتي الاختبارين)، ونسبة التحسن منسوبة
       إلى مستوى الطالبة في القبلي.</p>

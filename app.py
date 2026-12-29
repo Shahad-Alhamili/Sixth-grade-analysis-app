@@ -1917,9 +1917,160 @@ def sheets_route():
     return jsonify(sheets=names, pre=pre, post=post, single=False)
 
 
+def skill_matrix(raw):
+    """
+    أسئلة الورقة موسومة بمهاراتها، ودرجة كل طالبة في كل سؤال.
+    يُستخدم لقياس الأثر على مستوى المهارة بدل الدرجة الكلية وحدها.
+    """
+    layout = forms_layout(raw)
+    if layout is None:
+        layout = plain_question_layout(raw)
+    if layout is None:
+        return None
+
+    body = raw.iloc[layout.get("header_row", 0) + 1:].reset_index(drop=True)
+    questions = []
+    for q in layout["questions"]:
+        col = pd.to_numeric(body.iloc[:, q["points_col"]], errors="coerce")
+        text = re.sub(r"\s+", " ", str(q["base"])).strip()
+        official = official_entry(text)
+        questions.append({
+            "col": q["points_col"],
+            "text": text,
+            "label": official["label"] if official else guess_indicator(text),
+            "indicator": official["indicator"] if official else "",
+            "official": bool(official),
+            "max": float(col.max()) if col.notna().any() and col.max() > 0 else 1.0,
+        })
+
+    name_col, class_col = layout["name_col"], layout["class_col"]
+    rows = []
+    for r in range(len(body)):
+        name = clean_person(body.iat[r, name_col])
+        if not name or name.lower() in ("nan", "none"):
+            continue
+        scores = []
+        for q in questions:
+            v = to_number(body.iat[r, q["col"]])
+            scores.append(float(v) if v is not None else 0.0)
+        rows.append({
+            "name": name,
+            "class": clean_person(body.iat[r, class_col]) if class_col is not None else "",
+            "scores": scores,
+        })
+    return {"questions": questions, "rows": rows}
+
+
+SKILL_MATCH_THRESHOLD = 0.82   # أدنى تشابه بين مهارتين لتُعدّا مهارة واحدة
+
+
+def pair_skills(pre_qs, post_qs):
+    """
+    مطابقة مهارات الاختبارين بنص المؤشر لا برقم السؤال، فقد يتغير الترتيب
+    أو الصياغة بين الاختبارين وتبقى المهارة واحدة.
+
+    ترجع (أزواج مطابقة، مهارات في القبلي وحده، مهارات في البعدي وحده).
+    """
+    def ratio(a, b):
+        return difflib.SequenceMatcher(None, normalize(a), normalize(b)).ratio()
+
+    used, pairs, only_pre = set(), [], []
+    for i, q in enumerate(pre_qs):
+        best, score = None, 0.0
+        for j, p in enumerate(post_qs):
+            if j in used:
+                continue
+            r = max(ratio(q["label"], p["label"]), ratio(q["text"], p["text"]))
+            if r > score:
+                best, score = j, r
+        if best is not None and score >= SKILL_MATCH_THRESHOLD:
+            used.add(best)
+            pairs.append({"pre": i, "post": best, "ratio": round(score, 3)})
+        else:
+            only_pre.append(i)
+    only_post = [j for j in range(len(post_qs)) if j not in used]
+    return pairs, only_pre, only_post
+
+
+def cohens_d(before, after):
+    """حجم الأثر: فرق المتوسطين منسوبًا إلى الانحراف المعياري المشترك."""
+    n = len(before)
+    if n < 2:
+        return None
+    mean_a = sum(before) / n
+    mean_b = sum(after) / n
+    var_a = sum((x - mean_a) ** 2 for x in before) / (n - 1)
+    var_b = sum((x - mean_b) ** 2 for x in after) / (n - 1)
+    pooled = ((var_a + var_b) / 2) ** 0.5
+    if pooled < 1e-9:
+        return None
+    return round((mean_b - mean_a) / pooled, 2)
+
+
+def skill_verdict(diff, d):
+    """حكم على المهارة: الفرق بالنقاط المئوية أولًا، وحجم الأثر يرجّح عند التقارب."""
+    if diff <= -5:
+        return "تراجع"
+    if diff < 4:
+        return "ثبات"
+    if diff >= 15 or (d is not None and d >= 0.5):
+        return "تحسّن قوي"
+    return "تحسّن طفيف"
+
+
+def compare_skills(pre_mx, post_mx, linked, mastery):
+    """
+    لكل مهارة مشتركة: نسبتها في الاختبارين، والفرق، وحجم الأثر، وعدد من أتقنّها.
+    linked: قائمة (اسم الطالبة في القبلي، فهرس صفها في القبلي، فهرس صفها في البعدي).
+    ترجع (جدول المهارات، مكاسب كل طالبة لكل مهارة).
+    """
+    pairs, only_pre, only_post = pair_skills(pre_mx["questions"], post_mx["questions"])
+    skills, gains = [], {}
+    for pair in pairs:
+        qp = pre_mx["questions"][pair["pre"]]
+        qo = post_mx["questions"][pair["post"]]
+        before, after = [], []
+        for name, ri, rj in linked:
+            a = pre_mx["rows"][ri]["scores"][pair["pre"]] / qp["max"] * 100
+            b = post_mx["rows"][rj]["scores"][pair["post"]] / qo["max"] * 100
+            before.append(a)
+            after.append(b)
+            gains.setdefault(name, []).append({"label": qo["label"], "pre": round(a, 1),
+                                               "post": round(b, 1), "gain": round(b - a, 1)})
+        n = len(before) or 1
+        pre_pct = round(sum(before) / n, 1)
+        post_pct = round(sum(after) / n, 1)
+        diff = round(post_pct - pre_pct, 1)
+        d = cohens_d(before, after)
+        skills.append({
+            "label": qo["label"],
+            "indicator": qo["indicator"] or qp["indicator"],
+            "official": qo["official"] or qp["official"],
+            "text_pre": qp["text"], "text_post": qo["text"],
+            "pre_pct": pre_pct, "post_pct": post_pct, "diff": diff,
+            "effect": d,
+            "mastered": sum(1 for b in after if b >= mastery),
+            "count": len(after),
+            "verdict": skill_verdict(diff, d),
+            "match_ratio": pair["ratio"],
+        })
+    skills.sort(key=lambda s: -s["diff"])
+    unmatched = ([{"side": "pre", "label": pre_mx["questions"][i]["label"],
+                   "text": pre_mx["questions"][i]["text"]} for i in only_pre] +
+                 [{"side": "post", "label": post_mx["questions"][j]["label"],
+                   "text": post_mx["questions"][j]["text"]} for j in only_post])
+    return skills, gains, unmatched
+
+
 @app.route("/progress", methods=["POST"])
 def progress():
-    """مقارنة درجات اختبار قبلي بدرجات اختبار بعدي وقياس مقدار التحسن."""
+    """
+    قياس أثر التحسن بين اختبارين: على مستوى الدرجة الكلية وعلى مستوى كل مهارة.
+    تسمية الفترتين تأتي من الواجهة (قبلي/بعدي أو فترة أولى/ثانية أو غيرهما).
+    """
+    label_pre = clean_person(request.form.get("label_pre", "")) or "القبلي"
+    label_post = clean_person(request.form.get("label_post", "")) or "البعدي"
+    mastery = to_number(request.form.get("mastery", "")) or 80.0
     file = request.files.get("file")
     if not file or not file.filename:
         return jsonify(error="لم يتم رفع الملف."), 400
@@ -1936,14 +2087,13 @@ def progress():
             post_sheets = read_sheets(post_file)
             if not post_sheets:
                 return jsonify(error="ملف الاختبار البعدي فارغ."), 400
-            sheets = [("الاختبار القبلي", sheets[0][1]),
-                      ("الاختبار البعدي", post_sheets[0][1])]
+            sheets = [(label_pre, sheets[0][1]), (label_post, post_sheets[0][1])]
     except Exception:
         return jsonify(error="تعذّرت قراءة الملف. الصيغ المدعومة: Excel (.xlsx) أو CSV."), 400
     names = [n for n, _ in sheets]
     if len(names) < 2:
-        return jsonify(error="يلزم اختباران: إما ملف واحد فيه ورقة للقبلي وأخرى "
-                             "للبعدي، أو ملفان منفصلان."), 400
+        return jsonify(error=f"يلزم ملفان: ملف لاختبار {label_pre} وملف لاختبار "
+                             f"{label_post}. ارفعي الملف الثاني في خانته."), 400
 
     guess_pre, guess_post = guess_test_sheets(names)
     if post_file and post_file.filename:
@@ -1959,10 +2109,10 @@ def progress():
         return jsonify(error="ورقة الاختبار القبلي وورقة البعدي يجب أن تكونا مختلفتين.",
                        sheets=names), 400
 
-    pre, note_pre = one_sheet_frame(sheets, sheet_pre, "القبلي")
+    pre, note_pre = one_sheet_frame(sheets, sheet_pre, label_pre)
     if pre is None:
         return jsonify(error=note_pre, sheets=names), 400
-    post, note_post = one_sheet_frame(sheets, sheet_post, "البعدي")
+    post, note_post = one_sheet_frame(sheets, sheet_post, label_post)
     if post is None:
         return jsonify(error=note_post, sheets=names), 400
 
@@ -1985,7 +2135,7 @@ def progress():
     if not total_pre or total_pre <= 0 or not total_post or total_post <= 0:
         return jsonify(error="الدرجة الكلية لكل اختبار يجب أن تكون رقمًا أكبر من صفر."), 400
 
-    for frame, total, label in ((pre, total_pre, "القبلي"), (post, total_post, "البعدي")):
+    for frame, total, label in ((pre, total_pre, label_pre), (post, total_post, label_post)):
         over = frame[frame["score"] > total]
         if not over.empty:
             return jsonify(error=f"في الاختبار {label}: {len(over)} طالبة درجتها أعلى من الدرجة "
@@ -1994,8 +2144,18 @@ def progress():
 
     results, used = match_students(pre, post)
 
+    # المهارات تُقرأ من الورقتين نفسيهما، وتُقارَن لمن أدّت الاختبارين فقط
+    by_sheet = dict(sheets)
+    pre_mx = skill_matrix(by_sheet[sheet_pre])
+    post_mx = skill_matrix(by_sheet[sheet_post])
+    row_of = {}
+    for mx, side in ((pre_mx, "pre"), (post_mx, "post")):
+        if mx is not None:
+            for i, row in enumerate(mx["rows"]):
+                row_of.setdefault(side, {})[name_key(row["name"])] = i
+
     same_total = abs(total_pre - total_post) < 1e-9
-    students, review, missing_post = [], [], []
+    students, review, missing_post, linked = [], [], [], []
     for item in results:
         student, idx = item["student"], item["match"]
         if idx is None:
@@ -2029,10 +2189,17 @@ def progress():
             "status": "تحسنت" if gain > 0 else ("تراجعت" if gain < 0 else "ثبتت"),
         })
         if item["how"] in ("tokens", "fuzzy"):
-            review.append({"name": student["name"], "class": student["class"],
-                           "matched": post.at[idx, "name"],
+            review.append({"name": short_name(student["name"]),
+                           "class": clean_person(student["class"]),
+                           "matched": short_name(post.at[idx, "name"]),
                            "how": "ترتيب الكلمات مختلف" if item["how"] == "tokens"
                                   else "تشابه تقريبي في الكتابة"})
+        # ربط الطالبة بصفّها في مصفوفتي المهارات لحساب مكاسبها لكل مهارة
+        if pre_mx is not None and post_mx is not None:
+            ri = row_of.get("pre", {}).get(name_key(student["name"]))
+            rj = row_of.get("post", {}).get(name_key(post.at[idx, "name"]))
+            if ri is not None and rj is not None:
+                linked.append((student["name"], ri, rj))
 
     missing_pre = [{"name": post.at[i, "name"], "class": post.at[i, "class"],
                     "score": round(float(post.at[i, "score"]), 2)}
@@ -2073,7 +2240,41 @@ def progress():
     classes = sorted({s["class"] for s in students if s["class"]})
     class_stats = {c: summarize([s for s in students if s["class"] == c]) for c in classes}
 
+    # أثر التحسن على مستوى المهارة
+    skills, skills_unmatched, skills_note = [], [], ""
+    if pre_mx is None or post_mx is None:
+        skills_note = ("تحليل المهارات يحتاج عمودًا لكل سؤال في كلا الملفين "
+                       "(تصدير Forms أو ورقة بعمود لكل سؤال)؛ هذان الملفان يحملان "
+                       "الدرجة الكلية فقط، فاقتُصر على مقارنة الدرجات.")
+    elif not linked:
+        skills_note = "لم تُربَط أي طالبة بين مصفوفتي الأسئلة، فتعذّر تحليل المهارات."
+    else:
+        skills, gains, skills_unmatched = compare_skills(pre_mx, post_mx, linked, mastery)
+        # لكل طالبة: أكثر مهارة تحسّنت، وأضعف مهارة ما زالت دون حد الإتقان
+        for st in students:
+            rows = gains.get(st["name"]) or []
+            if not rows:
+                continue
+            best = max(rows, key=lambda r: r["gain"])
+            st["best_skill"] = best["label"] if best["gain"] > 0 else ""
+            weak = [r for r in rows if r["post"] < mastery]
+            st["weak_skill"] = min(weak, key=lambda r: r["post"])["label"] if weak else ""
+
+    # توزيع الطالبات حسب مقدار التحسن بالنقاط المئوية
+    buckets = [("تراجَعن", lambda g: g < -3), ("ثبتن", lambda g: -3 <= g <= 3),
+               ("تحسّن طفيف", lambda g: 3 < g <= 10), ("تحسّن واضح", lambda g: 10 < g <= 25),
+               ("قفزة كبيرة", lambda g: g > 25)]
+    distribution = [{"label": name, "count": sum(1 for st in students if test(st["gain"]))}
+                    for name, test in buckets]
+
     return jsonify({
+        "label_pre": label_pre,
+        "label_post": label_post,
+        "mastery": mastery,
+        "skills": skills,
+        "skills_unmatched": skills_unmatched,
+        "skills_note": skills_note,
+        "distribution": distribution,
         "sheet_pre": sheet_pre,
         "sheet_post": sheet_post,
         "sheets": names,
@@ -2099,22 +2300,27 @@ def progress():
 
 @app.route("/progress_export", methods=["POST"])
 def progress_export():
-    """تصدير تحليل التحسن إلى ملف Excel: كل الطالبات، ملخص الفصول، غير المطابقات."""
+    """
+    تصدير تحليل الأثر إلى ملف Excel: أثر المهارات، كل الطالبات، متابعة فردية،
+    ملخص الفصول، وغير المطابقات.
+    """
     payload = request.get_json(silent=True) or {}
     students = payload.get("students") or []
     if not students:
         return jsonify(error="لا توجد بيانات للتصدير."), 400
     same_total = payload.get("same_total")
+    label_pre = payload.get("label_pre") or "القبلي"
+    label_post = payload.get("label_post") or "البعدي"
 
     wb = Workbook()
     ws = wb.active
     ws.title = "التحسن"
-    headers = ["م", "اسم الطالبة", "الفصل", "درجة القبلي", "نسبة القبلي ٪",
-               "درجة البعدي", "نسبة البعدي ٪"]
+    headers = ["م", "اسم الطالبة", "الفصل", f"درجة {label_pre}", f"نسبة {label_pre} ٪",
+               f"درجة {label_post}", f"نسبة {label_post} ٪"]
     if same_total:
         headers.append("فرق الدرجات")
     headers += ["مقدار التحسن (نقطة مئوية)", "نسبة التحسن ٪",
-                "تقدير القبلي", "تقدير البعدي", "الحالة"]
+                f"تقدير {label_pre}", f"تقدير {label_post}", "الحالة"]
     rows = []
     for i, s in enumerate(students, 1):
         row = [i, s["name"], s["class"], s["pre_score"], s["pre_pct"],
@@ -2122,8 +2328,39 @@ def progress_export():
         if same_total:
             row.append(s.get("gain_score"))
         row += [s["gain"], s.get("gain_rel"), s["level_pre"], s["level_post"], s["status"]]
+        if payload.get("skills"):
+            row += [s.get("best_skill", ""), s.get("weak_skill", "")]
         rows.append(row)
+    if payload.get("skills"):
+        headers += ["أكثر مهارة تحسّنت", "ما زالت تحتاج"]
     style_sheet(ws, headers, rows)
+
+    # ورقة أثر المهارات تتصدّر الملف لأنها جوهر التقرير
+    skills = payload.get("skills") or []
+    if skills:
+        ws_sk = wb.create_sheet("أثر المهارات", 0)
+        style_sheet(ws_sk,
+                    ["م", "المهارة", "المؤشر", f"{label_pre} ٪", f"{label_post} ٪",
+                     "الفرق (نقطة مئوية)", "حجم الأثر", "أتقنّها", "عدد الطالبات", "الحكم"],
+                    [[i, k["label"], k.get("indicator") or k["label"], k["pre_pct"],
+                      k["post_pct"], k["diff"], k.get("effect"), k["mastered"],
+                      k["count"], k["verdict"]] for i, k in enumerate(skills, 1)])
+
+        unmatched = payload.get("skills_unmatched") or []
+        if unmatched:
+            style_sheet(wb.create_sheet("مهارات لم تُطابَق"),
+                        ["الاختبار", "المهارة", "نص السؤال"],
+                        [[label_pre if u["side"] == "pre" else label_post,
+                          u["label"], u["text"]] for u in unmatched])
+
+    # متابعة فردية: من ثبتن أو تراجَعن، وهنّ المقصودات بخطة المعالجة
+    held = [s for s in students if s["gain"] <= 3]
+    if held:
+        style_sheet(wb.create_sheet("متابعة فردية"),
+                    ["م", "اسم الطالبة", "الفصل", f"نسبة {label_pre} ٪",
+                     f"نسبة {label_post} ٪", "مقدار التحسن", "ما زالت تحتاج", "الحالة"],
+                    [[i, s["name"], s["class"], s["pre_pct"], s["post_pct"], s["gain"],
+                      s.get("weak_skill", ""), s["status"]] for i, s in enumerate(held, 1)])
 
     stats = payload.get("class_stats") or {}
     if stats:
