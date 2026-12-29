@@ -284,6 +284,16 @@
   .tag.ok{background:var(--teal-soft);color:var(--teal-deep)}
   .tag.guess{background:#FDF0E2;color:#A1630F}
   .tag.flat{background:#EEF2F1;color:var(--muted)}
+  /* سطر اسمي المعلمة والمديرة في صدر التقرير */
+  .rsign{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;
+         margin:0 0 7mm;padding:7px 12px;border:1px solid var(--line);border-radius:8px;
+         background:#FBFDFC;font-size:.84rem;font-weight:600;color:var(--ink)}
+  /* تذييل ثابت: المتصفح يعيد رسمه أسفل كل صفحة مطبوعة */
+  .runfoot{display:none}
+  body.printing .runfoot{display:flex;position:fixed;bottom:0;left:0;right:0;
+         justify-content:space-between;gap:18px;padding:2mm 10mm 0;
+         border-top:1px solid var(--line);font-size:.78rem;font-weight:600;
+         color:var(--ink);background:#fff}
   .tag.bad{background:#FDECEC;color:var(--red)}
   /* شريطا المقارنة داخل جدول المهارات: الفاتح الأول والغامق الثاني */
   .twin{display:flex;flex-direction:column;gap:3px;min-width:104px}
@@ -2084,7 +2094,7 @@ function abRender(){
   }
 
   if (AB.review.length){
-    html += `<div class="clsblock"><h3>تطابق تقريبي يحتاج مراجعة
+    html += `<div class="clsblock no-print"><h3>تطابق تقريبي يحتاج مراجعة
       <span class="cnt">${AB.review.length}</span></h3>
       <p class="why">طوبقت هذه الأسماء رغم اختلاف كتابتها بين الملفين، فاعتُبرت مختبِرة. تأكدي أنها الطالبة نفسها.</p>
       <table class="plain"><thead><tr><th>في الكشف</th><th>الفصل</th><th>في ملف الدرجات</th><th>سبب المراجعة</th></tr></thead>
@@ -2147,8 +2157,9 @@ $('ab_print').onclick = () => {
     <p style="text-align:center;color:#555;margin:0 0 8mm">${esc(m.school || '')}
       ${m.subject !== '—' ? ' — ' + esc(m.subject) : ''}
       ${m.exam ? ' — ' + esc(m.exam) : ''}</p>`
+    + `<div class="rsign">${signLine(m)}</div>`
     + $('ab_body').innerHTML;
-  printNode(node, false, $('ab_status'));
+  printNode(node, false, $('ab_status'), null, true);
 };
 
 /* ---------------- قياس التحسن بين القبلي والبعدي ---------------- */
@@ -2423,26 +2434,31 @@ function pgRender(){
       </tbody></table></div>`;
   }
 
-  html += absentBlock(PG.absent, 'موجودات في كشف الطالبات ولم تؤدِّ أيًّا من '
-    + 'الاختبارين. لا تدخل النسب ولا المتوسطات.');
+  html += absentBlock(PG.absent, `موجودات في كشف الطالبات ولم تؤدِّ ${PG.label_pre} `
+    + `ولا ${PG.label_post}. لا تدخل النسب ولا المتوسطات.`);
 
   const extras = [
     ['review', 'تطابق تقريبي يحتاج مراجعة',
      'طوبقت هذه الأسماء رغم اختلاف كتابتها بين الورقتين. تأكدي أنها الطالبة نفسها.',
      r => `<tr><td>${esc(r.name)}</td><td>${esc(r.class)}</td><td>${esc(r.matched)}</td>
            <td class="why">${esc(r.how)}</td></tr>`,
-     '<th>في القبلي</th><th>الفصل</th><th>في البعدي</th><th>سبب المراجعة</th>'],
-    ['missing_post', 'في القبلي ولم تؤدِ البعدي', 'لا درجة لها في الورقة البعدية، فلم تُحتسب.',
+     `<th>في ${esc(PG.label_pre)}</th><th>الفصل</th><th>في ${esc(PG.label_post)}</th>
+      <th>سبب المراجعة</th>`],
+    ['missing_post', `أدّت ${PG.label_pre} ولم تؤدِّ ${PG.label_post}`,
+     `لا درجة لها في ملف ${PG.label_post}، فلم تُحتسب في المقارنة.`,
      r => `<tr><td>${esc(r.name)}</td><td>${esc(r.class)}</td><td>${fmt(r.score)}</td></tr>`,
-     '<th>اسم الطالبة</th><th>الفصل</th><th>درجة القبلي</th>'],
-    ['missing_pre', 'في البعدي ولم تؤدِ القبلي', 'لا درجة لها في الورقة القبلية، فلم تُحتسب.',
+     `<th>اسم الطالبة</th><th>الفصل</th><th>درجة ${esc(PG.label_pre)}</th>`],
+    ['missing_pre', `أدّت ${PG.label_post} ولم تؤدِّ ${PG.label_pre}`,
+     `لا درجة لها في ملف ${PG.label_pre}، فلم تُحتسب في المقارنة.`,
      r => `<tr><td>${esc(r.name)}</td><td>${esc(r.class)}</td><td>${fmt(r.score)}</td></tr>`,
-     '<th>اسم الطالبة</th><th>الفصل</th><th>درجة البعدي</th>'],
+     `<th>اسم الطالبة</th><th>الفصل</th><th>درجة ${esc(PG.label_post)}</th>`],
   ];
   extras.forEach(([key, title, why, rowFn, heads]) => {
     const items = PG[key] || [];
     if (!items.length) return;
-    html += `<div class="clsblock"><h3>${title}<span class="cnt">${pgNum(items.length)}</span></h3>
+    // المراجعة أداة تحقق للمعلمة لا جزء من التقرير، فتُخفى عند الطباعة
+    html += `<div class="clsblock${key === 'review' ? ' no-print' : ''}">
+      <h3>${title}<span class="cnt">${pgNum(items.length)}</span></h3>
       <p class="why">${why}</p>
       <table class="plain"><thead><tr>${heads}</tr></thead>
       <tbody>${items.map(rowFn).join('')}</tbody></table></div>`;
@@ -2530,8 +2546,9 @@ $('pg_print').onclick = () => {
     <p style="text-align:center;color:#555;margin:0 0 8mm">${esc(m.school || '')}
       ${m.subject && m.subject !== '—' ? ' — ' + esc(m.subject) : ''}
       ${m.date ? ' — ' + esc(m.date) : ''}</p>`
+    + `<div class="rsign">${signLine(m)}</div>`
     + $('pg_cards').outerHTML + $('pg_body').innerHTML;
-  printNode(node, false, $('pg_status'));
+  printNode(node, false, $('pg_status'), null, true);
 };
 
 /* بديل الرسم حين يتعذّر تحميل المكتبة: يُخفى الـcanvas ولا يُحذف، لأن حذفه
@@ -2955,8 +2972,8 @@ function dtReportHead(m, title){
   return `<h2 style="text-align:center;margin:0 0 4mm">${esc(title)}</h2>
     <p style="text-align:center;color:#555;margin:0 0 8mm">${esc(m.school || '')}
       ${m.subject && m.subject !== '—' ? ' — ' + esc(m.subject) : ''}
-      ${m.date ? ' — ' + esc(m.date) : ''}
-      ${m.teacher ? '<br>معلمة المادة: ' + esc(m.teacher) : ''}</p>`;
+      ${m.date ? ' — ' + esc(m.date) : ''}</p>
+    <div class="rsign">${signLine(m)}</div>`;
 }
 $('dt_print').onclick = () => {
   if (!DTVIEW) return;
@@ -2964,7 +2981,7 @@ $('dt_print').onclick = () => {
   node.style.cssText = 'padding:12mm;background:#fff';
   node.innerHTML = dtReportHead(meta(), 'التحليل التفصيلي للاختبار')
     + $('dt_cards').outerHTML + $('dt_body').innerHTML;
-  printNode(node, false, $('dt_status'));
+  printNode(node, false, $('dt_status'), null, true);
 };
 $('dt_printCards').onclick = () => {
   if (!DTVIEW) return;
@@ -2972,7 +2989,7 @@ $('dt_printCards').onclick = () => {
   node.style.cssText = 'padding:12mm;background:#fff';
   node.innerHTML = dtReportHead(meta(), 'بطاقات نقاط القوة والضعف')
     + ($('dt_cardsBody').querySelector('.stcards')?.outerHTML || '');
-  printNode(node, false, $('dt_status'));
+  printNode(node, false, $('dt_status'), null, true);
 };
 
 /* زر التجربة: يُنزّل الملف التجريبي ويضعه في حقل الرفع فيمر بالمسار المعتاد */
@@ -3012,12 +3029,29 @@ function canvasesToImages(node){
     cv.replaceWith(img);
   });
 }
-function printNode(node, landscape, status, pageCSS){
+/* سطر اسمي المعلمة والمديرة، يُستعمل في صدر التقرير وفي تذييل كل صفحة */
+function signLine(m){
+  return `<span>${m.female ? 'معلمة المادة' : 'معلم المادة'}: `
+    + `${esc(m.teacher || '................')}</span>`
+    + `<span>${m.female ? 'مديرة المدرسة' : 'مدير المدرسة'}: `
+    + `${esc(m.principal || '................')}</span>`;
+}
+
+function printNode(node, landscape, status, pageCSS, signed){
   const area = $('printArea');
-  area.innerHTML = ''; area.appendChild(node);
+  area.innerHTML = '';
+  node.querySelectorAll('.no-print').forEach(el => el.remove());
+  area.appendChild(node);
+  // عنصر ثابت: المتصفح يعيد رسمه أسفل كل صفحة مطبوعة
+  if (signed){
+    const foot = document.createElement('div');
+    foot.className = 'runfoot';
+    foot.innerHTML = signLine(meta());
+    area.appendChild(foot);
+  }
   $('pageOrient').textContent = pageCSS || (landscape
-    ? '@page{size:A4 landscape;margin:6mm 6mm 8mm}'
-    : '@page{size:A4 portrait;margin:8mm 8mm 10mm}');
+    ? `@page{size:A4 landscape;margin:6mm 6mm ${signed ? 16 : 8}mm}`
+    : `@page{size:A4 portrait;margin:8mm 8mm ${signed ? 18 : 10}mm}`);
   document.body.classList.add('printing');
   const cleanup = () => {
     document.body.classList.remove('printing');

@@ -1877,11 +1877,7 @@ def absent_export():
                   round(v["absent"] / v["total"] * 100, 1) if v["total"] else 0]
                  for c, v in stats.items()])
 
-    review = payload.get("review", [])
-    if review:
-        style_sheet(wb.create_sheet("تطابق يحتاج مراجعة"),
-                    ["اسم الطالبة في الكشف", "الفصل", "الاسم في ملف الدرجات", "سبب المراجعة"],
-                    [[r["name"], r["class"], r["matched"], r["how"]] for r in review])
+    # التطابق التقريبي أداة تحقق تُعرض على الشاشة فقط، ولا تدخل التقرير المصدَّر
 
     extra = payload.get("extra", [])
     if extra:
