@@ -628,71 +628,108 @@ def expand_names(entries, roster):
 
 def match_students(roster, grades):
     """
-    مطابقة كشف الطالبات بملف الدرجات على ثلاث مراحل: تطابق تام للمفتاح، ثم تطابق
-    مجموعة الكلمات بصرف النظر عن ترتيبها، ثم تشابه نصي يتجاوز الحد المعتمد.
-    المرحلتان الأخيرتان تُسجَّلان للمراجعة لأنهما اجتهاد لا يقين.
+    مطابقة كشف الطالبات بملف الدرجات. تجري على درجات يقين مرتبة، وفي كل درجة
+    تُحسم المطابقات الوحيدة قبل المحتملة، لأن ترتيب الكشف لا يدل على شيء:
+    مطابقة ظنية مبكرة كانت تستهلك صف طالبة أخرى تطابقه يقينًا فتظهر كأنها لم تختبر.
+
+    درجات اليقين:
+      exact   تطابق تام للمفتاح.
+      tokens  نفس الكلمات بترتيب مختلف.
+      kin     الاسم الأول واسم الأب واسم العائلة متطابقة، وما بينها يختلف —
+              فالطالبة قد تكتب اسم جدها مرة وتُسقطه مرة.
+      nested  اسم أقصر داخل اسم أطول بترتيبه نفسه (أسقطت العائلة أو الأب).
+      fuzzy   تشابه نصي يتجاوز الحد المعتمد.
+
+    ولا يُسنَد صف واحد إلى طالبتين أبدًا.
 
     ترجع (قائمة نتائج الكشف، مجموعة فهارس صفوف الدرجات المستخدمة).
     """
-    by_key, by_tokens, by_first, words_of = {}, {}, {}, {}
+    by_key, by_first, words_of = {}, {}, {}
     for idx, row in grades.iterrows():
         key = name_key(row["name"])
-        by_key.setdefault(key, []).append(idx)
         words = key.split()
         words_of[idx] = words
-        by_tokens.setdefault(frozenset(words), []).append(idx)
+        by_key.setdefault(key, []).append(idx)
         if words:
-            # الاسم الأول مرساة: نادرًا ما يُسقط، أما ما بعده فيُختصر أو يُحذف
             by_first.setdefault(words[0], []).append(idx)
 
-    results, used = [], set()
-
-    def pick(candidates, cls):
-        """اختيار المرشح الأنسب: من نفس الفصل أولًا، ثم أول مرشح لم يُستخدم."""
-        same = [i for i in candidates if class_key(grades.at[i, "class"]) == cls]
-        for pool in (same, candidates):
-            for i in pool:
-                if i not in used:
-                    return i
-        return candidates[0] if candidates else None
-
+    entries = []
     for _, student in roster.iterrows():
         key = name_key(student["name"])
-        cls = class_key(student["class"])
-        match, how = None, None
+        entries.append({"student": student, "key": key, "words": key.split(),
+                        "cls": class_key(student["class"]), "match": None, "how": None})
 
-        if key in by_key:
-            match, how = pick(by_key[key], cls), "exact"
-        else:
-            words = key.split()
-            tokens = frozenset(words)
+    used = set()
 
-            if tokens and tokens in by_tokens:
-                match, how = pick(by_tokens[tokens], cls), "tokens"
-            elif words and words[0] in by_first:
-                # «جوري عمر» و«جوري عمر العتيبي»: الأقصر داخل الأطول بترتيبه نفسه،
-                # سواء أسقطت اسم العائلة أو اسم الأب أو كليهما
-                nested = [i for i in by_first[words[0]]
-                          if is_subsequence(words, words_of[i])
-                          or is_subsequence(words_of[i], words)]
-                if nested:
-                    # مرشحة واحدة: يقين. أكثر: الفصل يرجّح، ويبقى اجتهادًا يُراجع
-                    same = [i for i in nested if class_key(grades.at[i, "class"]) == cls]
-                    pool = same if len(same) == 1 else nested
-                    match = pick(pool, cls)
-                    how = "nested" if len(pool) == 1 else "tokens"
-            if match is None and how is None:
-                best, ratio = None, 0.0
-                for cand_key, idxs in by_key.items():
-                    r = difflib.SequenceMatcher(None, key, cand_key).ratio()
-                    if r > ratio:
-                        best, ratio = idxs, r
-                if best and ratio >= FUZZY_THRESHOLD:
-                    match, how = pick(best, cls), "fuzzy"
+    def kin(a, b):
+        """
+        الاسم الأول واسم الأب واسم العائلة متطابقة. ما بينها (اسم الجد) قد
+        يُكتب مرة ويُسقط مرة أو يُكتب جدًّا أبعد، والطالبة واحدة: فتاتان تشتركان
+        في الثلاثة تشتركان في الجد أيضًا، فاختلافه دليل كتابة لا دليل اختلاف.
+        """
+        return (len(a) >= 3 and len(b) >= 3
+                and a[0] == b[0] and a[1] == b[1] and a[-1] == b[-1])
 
-        if match is not None:
-            used.add(match)
-        results.append({"student": student, "match": match, "how": how})
+    def candidates(entry, tier):
+        """الصفوف المتاحة التي تطابق الطالبة عند درجة اليقين المطلوبة."""
+        words = entry["words"]
+        if not words:
+            return []
+        if tier == "exact":
+            return [i for i in by_key.get(entry["key"], []) if i not in used]
+        pool = [i for i in by_first.get(words[0], []) if i not in used]
+        if tier == "tokens":
+            target = frozenset(words)
+            return [i for i in pool if frozenset(words_of[i]) == target]
+        if tier == "kin":
+            return [i for i in pool if kin(words, words_of[i])]
+        if tier == "nested":
+            return [i for i in pool
+                    if is_subsequence(words, words_of[i])
+                    or is_subsequence(words_of[i], words)]
+        return []
+
+    def assign(entry, choices, how):
+        same = [i for i in choices if class_key(grades.at[i, "class"]) == entry["cls"]]
+        entry["match"] = (same or choices)[0]
+        entry["how"] = how
+        used.add(entry["match"])
+
+    pending = list(entries)
+    for tier in ("exact", "tokens", "kin", "nested"):
+        # الوحيدات أولًا، ثم يُعاد الحساب لأن كل إسناد يحرّر الالتباس عن غيرها
+        while True:
+            singles = []
+            for e in pending:
+                c = candidates(e, tier)
+                if len(c) == 1:
+                    singles.append((e, c))
+            if not singles:
+                break
+            for e, c in singles:
+                if c[0] not in used:
+                    assign(e, c, tier)
+            pending = [e for e in pending if e["match"] is None]
+        # ما بقي ملتبسًا: يُرجَّح بالفصل ويُسجَّل للمراجعة
+        for e in list(pending):
+            c = candidates(e, tier)
+            if c:
+                assign(e, c, tier if tier in ("exact", "tokens") else "tokens")
+        pending = [e for e in pending if e["match"] is None]
+
+    # تشابه نصي بين من بقين والصفوف الحرة، الأقوى تشابهًا أولًا
+    free = [i for i in grades.index if i not in used]
+    scored = []
+    for e in pending:
+        for i in free:
+            r = difflib.SequenceMatcher(None, e["key"], " ".join(words_of[i])).ratio()
+            if r >= FUZZY_THRESHOLD:
+                scored.append((r, id(e), e, i))
+    for r, _, e, i in sorted(scored, key=lambda t: -t[0]):
+        if e["match"] is None and i not in used:
+            assign(e, [i], "fuzzy")
+
+    results = [{"student": e["student"], "match": e["match"], "how": e["how"]} for e in entries]
     return results, used
 
 

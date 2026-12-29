@@ -1025,7 +1025,8 @@
         <label style="margin-top:12px;display:block">نص الشهادة</label>
         <textarea id="pg_text" rows="5"></textarea>
         <span class="hint">الرموز <b>{الاسم}</b> و<b>{الفصل}</b> و<b>{المدرسة}</b> و<b>{التحسن}</b>
-          و<b>{القبلي}</b> و<b>{البعدي}</b> و<b>{التقدير}</b> تُستبدل تلقائيًا.</span>
+          و<b>{القبلي}</b> و<b>{البعدي}</b> و<b>{التقدير}</b> تُستبدل تلقائيًا،
+          و<b>{الأول}</b> و<b>{الثاني}</b> تُستبدلان بتسمية الفترتين المختارة.</span>
       </div>
       <div class="actions">
         <button class="btn-primary" id="pg_certBuild">إنشاء الشهادات</button>
@@ -2154,7 +2155,7 @@ $('ab_print').onclick = () => {
 let PG = null;
 const PG_DEFAULT_BODY =
   'تمنح إدارة {المدرسة} هذه الشهادة للطالبة\n{الاسم}\n' +
-  'تقديرًا لاجتهادها وما حققته من تحسن في مستواها بين الاختبار القبلي والبعدي\n' +
+  'تقديرًا لاجتهادها وما حققته من تحسن في مستواها بين {الأول} و{الثاني}\n' +
   'بارتفاع قدره {التحسن}، فارتقت من {القبلي} إلى {البعدي}.\n' +
   'نفخر بكِ وبما بذلتِ، وواصلي.';
 $('pg_text').value = PG_DEFAULT_BODY;
@@ -2479,6 +2480,8 @@ function pgCertBody(s, m){
       .replace(/\{الفصل\}/g, esc(s.class || ''))
       .replace(/\{المدرسة\}/g, esc(arabicDigits(m.school || 'المدرسة')))
       .replace(/\{التحسن\}/g, arabicDigits(fmt(s.gain)) + ' نقطة مئوية')
+      .replace(/\{الأول\}/g, esc(PG ? 'اختبار ' + PG.label_pre : 'الاختبار الأول'))
+      .replace(/\{الثاني\}/g, esc(PG ? 'اختبار ' + PG.label_post : 'الاختبار الثاني'))
       .replace(/\{القبلي\}/g, arabicDigits(fmt(s.pre_pct)) + '٪')
       .replace(/\{البعدي\}/g, arabicDigits(fmt(s.post_pct)) + '٪')
       .replace(/\{التقدير\}/g, esc(s.level_post));
@@ -2523,7 +2526,7 @@ $('pg_print').onclick = () => {
   if (!PG) return;
   const m = meta(), node = document.createElement('div');
   node.style.cssText = 'padding:14mm;background:#fff';
-  node.innerHTML = `<h2 style="text-align:center;margin:0 0 4mm">تحليل التحسن بين الاختبار القبلي والبعدي</h2>
+  node.innerHTML = `<h2 style="text-align:center;margin:0 0 4mm">قياس أثر التحسن بالمهارات — ${esc(PG.label_pre)} و${esc(PG.label_post)}</h2>
     <p style="text-align:center;color:#555;margin:0 0 8mm">${esc(m.school || '')}
       ${m.subject && m.subject !== '—' ? ' — ' + esc(m.subject) : ''}
       ${m.date ? ' — ' + esc(m.date) : ''}</p>`
